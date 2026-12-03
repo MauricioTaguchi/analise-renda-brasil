@@ -6,6 +6,8 @@ An end-to-end data engineering and analytics case study that extracts an officia
 
 The browser demo uses a fixed IBGE snapshot covering Q2 2021–Q1 2026; it is not a live data feed.
 
+From Q1 2025 to Q1 2026, the estimated difference in real monthly labor earnings between Distrito Federal and Maranhão grew from **R$ 3,617 to R$ 4,480**. Earnings rose in both places, by R$ 953 in DF and R$ 90 in Maranhão. [Read the two-quarter comparison](docs/EXECUTIVE_SUMMARY.md#how-did-the-earnings-gap-between-df-and-maranhão-change) or [reproduce it in SQLite](dashboard/power-bi/df_ma_income_gap.sql).
+
 [![CI](https://github.com/MauricioTaguchi/analise-renda-brasil/actions/workflows/ci.yml/badge.svg)](https://github.com/MauricioTaguchi/analise-renda-brasil/actions/workflows/ci.yml)
 
 ## Project outcome

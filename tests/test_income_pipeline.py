@@ -88,6 +88,45 @@ class IncomePipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "27 Brazilian federative units"):
             validate(frame)
 
+    def test_historical_uf_gap_stops_publication(self) -> None:
+        payload = [
+            row for row in complete_payload()
+            if (row.get("D1N"), row.get("D3C")) != ("Acre", "202303")
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "Quarter 202303"):
+                run(root, payload)
+            self.assertFalse((root / "data").exists())
+            self.assertFalse((root / "dashboard").exists())
+
+    def test_validation_detects_an_entire_missing_quarter_across_year_boundary(self) -> None:
+        frame = transform(complete_payload(("202303", "202401")))
+        with self.assertRaisesRegex(ValueError, "2023Q4"):
+            validate(frame)
+
+    def test_validation_rejects_invalid_quarter(self) -> None:
+        frame = transform(complete_payload(("202405",)))
+        with self.assertRaisesRegex(ValueError, "calendar quarter codes"):
+            validate(frame)
+
+    def test_yoy_uses_same_calendar_quarter_even_when_history_has_a_gap(self) -> None:
+        years = ("202403", "202404", "202501", "202502", "202503", "202504", "202601")
+        frame = transform(complete_payload(years))
+        acre = frame["state"] == "Acre"
+        frame.loc[acre, "income_real_brl"] = [2000, 2100, 2200, 2300, 2400, 2500, 2600]
+        for missing_quarter in ("202503", "202501"):
+            with self.subTest(missing_quarter=missing_quarter):
+                available = frame.loc[~(acre & (frame["quarter_code"] == missing_quarter))]
+                ranking, _ = build_analytics(available)
+                latest = ranking.set_index("state").loc["Acre"]
+                if missing_quarter == "202501":
+                    self.assertTrue(pd.isna(latest["income_year_ago_brl"]))
+                    self.assertTrue(pd.isna(latest["yoy_pct"]))
+                else:
+                    self.assertEqual(latest["income_year_ago_brl"], 2200)
+                    self.assertEqual(latest["yoy_pct"], 18.18)
+
     def test_analytics_calculates_four_quarter_change(self) -> None:
         frame = transform(complete_payload())
         ranking, trend = build_analytics(frame)

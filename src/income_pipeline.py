@@ -139,19 +139,33 @@ def validate(frame: pd.DataFrame) -> None:
         raise ValueError("Non-positive income values were found.")
     if frame.duplicated(["quarter_code", "state_code"]).any():
         raise ValueError("Duplicate observations were found for the same federative unit and quarter.")
-    latest = frame[frame["quarter_code"] == frame["quarter_code"].max()]
-    if latest["state_code"].nunique() != 27:
-        raise ValueError("The latest quarter does not contain all 27 Brazilian federative units.")
     if (frame["region"] == "Unclassified").any():
         raise ValueError("At least one federative unit has no region classification.")
+    quarter_codes = frame["quarter_code"].astype(str)
+    if frame.empty or not quarter_codes.str.fullmatch(r"[1-9][0-9]{3}0[1-4]").all():
+        raise ValueError("Expected calendar quarter codes in YYYY01 to YYYY04 format.")
+    # A completely absent quarter has no rows and would escape a group-by coverage check.
+    periods = pd.PeriodIndex.from_fields(
+        year=quarter_codes.str[:4].astype(int), quarter=quarter_codes.str[-1].astype(int), freq="Q-DEC"
+    ).unique()
+    missing_periods = pd.period_range(periods.min(), periods.max(), freq="Q-DEC").difference(periods)
+    if not missing_periods.empty:
+        raise ValueError(f"Missing calendar quarter(s): {', '.join(map(str, missing_periods))}")
+    for code, quarter in frame.groupby("quarter_code"):
+        if set(quarter["state"]) != REGIONS.keys() or quarter["state_code"].nunique() != len(REGIONS):
+            raise ValueError(f"Quarter {code} does not contain all 27 Brazilian federative units.")
+    if frame.groupby("state")["state_code"].nunique().gt(1).any():
+        raise ValueError("Federative unit codes must be consistent across quarters.")
 
 
 def build_analytics(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    ordered = frame.sort_values(["state_code", "quarter_code"]).copy()
-    ordered["income_year_ago_brl"] = ordered.groupby("state_code")["income_real_brl"].shift(4)
-    ordered["yoy_pct"] = ((ordered["income_real_brl"] / ordered["income_year_ago_brl"] - 1) * 100).round(2)
-    latest_code = ordered["quarter_code"].max()
-    ranking = ordered[ordered["quarter_code"] == latest_code].copy()
+    quarter_codes = frame["quarter_code"].astype(str)
+    latest_code = quarter_codes.max()
+    prior_code = f"{int(latest_code[:4]) - 1:04d}{latest_code[-2:]}"
+    ranking = frame.loc[quarter_codes == latest_code].sort_values("state_code").copy()
+    prior = frame.loc[quarter_codes == prior_code].set_index("state_code")["income_real_brl"]
+    ranking["income_year_ago_brl"] = ranking["state_code"].map(prior)
+    ranking["yoy_pct"] = ((ranking["income_real_brl"] / ranking["income_year_ago_brl"] - 1) * 100).round(2)
     ranking["rank"] = ranking["income_real_brl"].rank(method="dense", ascending=False).astype(int)
     ranking = ranking.sort_values("rank")
 
@@ -174,6 +188,30 @@ def format_brl(value: float) -> str:
     return f"{value:,.2f}"
 
 
+def df_ma_comparison(ranking: pd.DataFrame) -> tuple[str, list[tuple[str, ...]]]:
+    """Display the two survey estimates for the latest quarter and its calendar-year baseline."""
+    earnings = ranking.set_index("state")
+    df, ma = earnings.loc["Distrito Federal"], earnings.loc["Maranhão"]
+    current = (df["income_real_brl"], ma["income_real_brl"])
+    prior = (df["income_year_ago_brl"], ma["income_year_ago_brl"])
+    year, quarter = int(df["year"]), int(df["quarter_number"])
+    rows = []
+    for label, (df_value, ma_value) in ((f"Q{quarter} {year - 1}", prior), (f"Q{quarter} {year}", current)):
+        gap = df_value - ma_value
+        money = tuple(f"R$ {format_brl(value)}" if pd.notna(value) else "—" for value in (df_value, ma_value, gap))
+        ratio = f"{df_value / ma_value:.2f}×" if pd.notna(gap) else "—"
+        rows.append((label, *money, ratio))
+    change = (current[0] - current[1]) - (prior[0] - prior[1])
+    if pd.isna(change):
+        finding = "A prior-year estimate is missing, so the change in the gap is unavailable."
+    elif change == 0:
+        finding = "The difference in real monthly earnings was unchanged from the same quarter a year earlier."
+    else:
+        direction = "increased" if change > 0 else "decreased"
+        finding = f"The DF-minus-Maranhão difference in real monthly earnings {direction} by R$ {format_brl(abs(change))}."
+    return finding, rows
+
+
 def render_summary(ranking: pd.DataFrame, extracted_at: str) -> str:
     highest = ranking.iloc[0]
     lowest = ranking.iloc[-1]
@@ -183,6 +221,8 @@ def render_summary(ranking: pd.DataFrame, extracted_at: str) -> str:
     if not valid_yoy.empty:
         growth = valid_yoy.iloc[0]
         growth_line = f"- Highest 12-month change: **{growth['state']} ({growth['yoy_pct']:.2f}%)**.\n"
+    comparison, gap_rows = df_ma_comparison(ranking)
+    gap_table = "\n".join("| " + " | ".join(row) + " |" for row in gap_rows)
     return f"""# Executive Summary — Official Continuous PNAD
 
 Source: **IBGE SIDRA, table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}**.
@@ -194,6 +234,16 @@ UTC extraction time: **{extracted_at}**. Latest period: **{highest["quarter"]}**
 - Lowest real average monthly income: **{lowest["state"]} — R$ {format_brl(lowest["income_real_brl"])}**.
 - Simple average across the 27 federative units: **R$ {format_brl(average)}**.
 {growth_line}
+## How did the earnings gap between DF and Maranhão change?
+
+{comparison} Each value is a state-level survey estimate of average real monthly labor earnings.
+
+| Quarter | Distrito Federal | Maranhão | DF minus MA | DF / MA |
+| --- | ---: | ---: | ---: | ---: |
+{gap_table}
+
+[Reproduce the Q1 2025–Q1 2026 comparison in SQLite](../dashboard/power-bi/df_ma_income_gap.sql).
+
 ## Responsible interpretation
 
 The indicator represents the real average monthly income usually received from all jobs by employed
@@ -218,10 +268,19 @@ def render_dashboard(ranking: pd.DataFrame) -> str:
         for row in ranking.itertuples()
     )
     latest = escape(str(ranking.iloc[0]["quarter"]))
+    comparison, gap_rows = df_ma_comparison(ranking)
+    gap_table = "".join(
+        f'<tr><th scope="row">{escape(label)}</th>' + "".join(f"<td>{escape(cell)}</td>" for cell in values) + "</tr>"
+        for label, *values in gap_rows
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Income by Federative Unit — Continuous PNAD</title>
 <style>body{{font-family:Inter,system-ui,sans-serif;margin:0;background:#07111f;color:#e7eef8}}main{{max-width:1100px;margin:auto;padding:40px 20px}}.eyebrow{{color:#67e8f9;text-transform:uppercase;letter-spacing:.12em}}h1{{font-size:clamp(2rem,5vw,4rem);margin:.3rem 0}}.card{{background:#0f1d2f;border:1px solid #24364d;border-radius:18px;padding:24px;margin:22px 0}}.bar-row{{display:grid;grid-template-columns:170px 1fr 120px;gap:14px;align-items:center;margin:12px 0}}.track{{height:16px;background:#1c2d43;border-radius:99px;overflow:hidden}}.bar{{height:100%;background:linear-gradient(90deg,#22d3ee,#38bdf8);border-radius:99px}}table{{width:100%;border-collapse:collapse}}th,td{{padding:12px;border-bottom:1px solid #24364d;text-align:left}}small{{color:#9fb1c7}}@media(max-width:650px){{main{{padding:28px 14px}}.card{{padding:18px 14px}}.bar-row{{grid-template-columns:90px 1fr 88px;gap:8px;font-size:.78rem}}.table-wrap{{overflow:auto}}th,td{{padding:8px 4px;font-size:.75rem}}}}</style></head>
 <body><main><p class="eyebrow">IBGE SIDRA · table {SIDRA_TABLE}</p><h1>Real income by Brazilian federative unit</h1><p>Latest period: {latest}. The project pipeline produces this static, reproducible dashboard.</p>
+<section class="card table-wrap" aria-labelledby="df-ma-title"><h2 id="df-ma-title">How did the earnings gap between DF and Maranhão change?</h2>
+<p>{escape(comparison)}</p><table><caption>Average real monthly labor earnings by quarter</caption>
+<thead><tr><th scope="col">Quarter</th><th scope="col">Distrito Federal</th><th scope="col">Maranhão</th><th scope="col">DF minus MA</th><th scope="col">DF / MA</th></tr></thead><tbody>{gap_table}</tbody></table>
+<p><a style="color:#67e8f9" href="https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql">SQL for the Q1 2025–Q1 2026 comparison</a></p></section>
 <section class="card"><h2>Top 10 federative units</h2>{bars}</section><section class="card table-wrap"><h2>Complete ranking</h2><table><thead><tr><th>#</th><th>Unit</th><th>Region</th><th>Income</th><th>YoY</th></tr></thead><tbody>{rows}</tbody></table></section>
 <small>Official indicator: real average monthly income usually received from all jobs. See the repository for methodological limitations.</small></main></body></html>"""
 
