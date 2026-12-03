@@ -17,6 +17,17 @@ Refresh loaded 540 state-quarter observations across 27 federal units and 20 qua
 
 Both slicers, all three cards, the state bar chart and the quarterly trend rendered in Desktop. Filtering to one quarter left one point on the trend. The income card abbreviates reais in thousands. The DAX grid reports the mean to two decimal places.
 
+## Did the earnings gap between Distrito Federal and Maranhão widen?
+
+Average real monthly earnings rose in both places. Distrito Federal gained BRL 953 between the first quarters of 2025 and 2026, while Maranhão gained BRL 90. The difference between their earnings estimates widened by **BRL 863 per month**.
+
+| Period | Distrito Federal | Maranhão | DF minus MA | DF divided by MA |
+| --- | ---: | ---: | ---: | ---: |
+| Q1 2025 | BRL 5,767 | BRL 2,150 | BRL 3,617 | 2.68× |
+| Q1 2026 | BRL 6,720 | BRL 2,240 | BRL 4,480 | 3.00× |
+
+To reproduce the table with the saved report, open a new tab in Power BI Desktop's DAX query view and paste the [DF–MA comparison query](df_ma_income_gap.dax). The query reads the four observations from the embedded Income table by state and calendar quarter. The amounts above are the expected results for that snapshot. The original 15 Desktop checks are documented separately above. The [SQLite query](df_ma_income_gap.sql) runs the corresponding comparison on the staging CSV.
+
 ## Reproduce the checks
 
 1. Open `BrazilIncome_Validado.pbix` in Power BI Desktop, or open `BrazilIncome.pbip` beside its Report and SemanticModel directories.

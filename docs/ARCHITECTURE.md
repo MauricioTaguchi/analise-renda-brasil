@@ -15,7 +15,7 @@ flowchart LR
 - The original API response is preserved for auditing and deterministic reprocessing.
 - The staging layer uses stable English field names and typed numeric values.
 - Quarter labels and Brazilian macro-region categories are normalized to English.
-- Validation stops the pipeline when it detects duplicates, invalid values, missing required fields, or incomplete coverage of the 27 federative units.
+- Before writing any outputs, validation checks the 27 federative units in each observed quarter and rejects gaps between the first and last quarter. The annual comparison matches each UF to the same calendar quarter one year earlier. A missing baseline leaves its annual change blank.
 - Analytics outputs use plain CSV files so they can be consumed by Power BI, Excel, SQL, or notebooks.
 - The dashboard is static and self-contained, so reviewers can open it without a server or additional dependencies.
 - Raw SIDRA labels remain in their original language because altering source evidence would weaken traceability.
