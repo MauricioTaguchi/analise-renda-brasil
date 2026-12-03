@@ -1,0 +1,145 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.0.0/schema.json",
+  "name": "comparison",
+  "position": {
+    "x": 20,
+    "y": 480,
+    "width": 1080,
+    "height": 150,
+    "z": 2,
+    "tabOrder": 2
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Quarters"
+                    }
+                  },
+                  "Property": "quarter"
+                }
+              },
+              "queryRef": "Quarters.quarter",
+              "nativeQueryRef": "quarter"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Income"
+                    }
+                  },
+                  "Property": "Distrito Federal"
+                }
+              },
+              "queryRef": "Income.Distrito Federal",
+              "nativeQueryRef": "Distrito Federal"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Income"
+                    }
+                  },
+                  "Property": "Maranhão"
+                }
+              },
+              "queryRef": "Income.Maranhão",
+              "nativeQueryRef": "Maranhão"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Income"
+                    }
+                  },
+                  "Property": "Earnings gap"
+                }
+              },
+              "queryRef": "Income.Earnings gap",
+              "nativeQueryRef": "Earnings gap"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Income"
+                    }
+                  },
+                  "Property": "DF to MA ratio"
+                }
+              },
+              "queryRef": "Income.DF to MA ratio",
+              "nativeQueryRef": "DF to MA ratio"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Income"
+                    }
+                  },
+                  "Property": "Annual gap change"
+                }
+              },
+              "queryRef": "Income.Annual gap change",
+              "nativeQueryRef": "Annual gap change"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Distrito Federal and Maranhão, first-quarter estimates'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": false,
+    "objects": {
+      "total": [
+        {
+          "properties": {
+            "totals": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Brazil Income in Power BI Desktop
 
-Validated on 4 November 2026 in Microsoft Power BI Desktop for Windows, version 2.159.1231.0. The saved report opens with Q1 2026 selected and all regions included.
+The saved report opens on the overview with Q1 2026 selected and all regions included. The original overview and its 15 DAX checks were validated on 4 November 2026 in Power BI Desktop for Windows, version 2.159.1231.0. The DF and Maranhão page was added on 3 December 2026.
 
 [Download the validated PBIX](BrazilIncome_Validado.pbix) · [View the report screenshot](BrazilIncome_Q1_2026.png) · [See all 15 DAX results](BrazilIncome_15_testes.png)
 
@@ -19,6 +19,8 @@ Both slicers, all three cards, the state bar chart and the quarterly trend rende
 
 ## Did the earnings gap between Distrito Federal and Maranhão widen?
 
+Open the **District and Maranhão** page in the saved report. The card shows the annual change in the earnings gap, the bars compare the two state estimates, and the table gives both quarters' values, differences and ratios.
+
 Average real monthly earnings rose in both places. Distrito Federal gained BRL 953 between the first quarters of 2025 and 2026, while Maranhão gained BRL 90. The difference between their earnings estimates widened by **BRL 863 per month**.
 
 | Period | Distrito Federal | Maranhão | DF minus MA | DF divided by MA |
@@ -26,7 +28,7 @@ Average real monthly earnings rose in both places. Distrito Federal gained BRL 9
 | Q1 2025 | BRL 5,767 | BRL 2,150 | BRL 3,617 | 2.68× |
 | Q1 2026 | BRL 6,720 | BRL 2,240 | BRL 4,480 | 3.00× |
 
-To reproduce the table with the saved report, open a new tab in Power BI Desktop's DAX query view and paste the [DF–MA comparison query](df_ma_income_gap.dax). The query reads the four observations from the embedded Income table by state and calendar quarter. On 3 December 2026, Power BI Desktop returned both rows shown above. The change column was blank for the initial period and BRL 863 for Q1 2026. The [SQLite query](df_ma_income_gap.sql) runs the corresponding comparison on the staging CSV.
+To reproduce the table with the saved report, run the included **Compare_DF_MA** tab in Power BI Desktop's DAX query view. You can also paste the [standalone query](df_ma_income_gap.dax) into a new tab. The query reads the four observations from the embedded Income table by state and calendar quarter. On 3 December 2026, Power BI Desktop returned both rows shown above. The change column was blank for the initial period and BRL 863 for Q1 2026. The [SQLite query](df_ma_income_gap.sql) runs the corresponding comparison on the staging CSV.
 
 ## Reproduce the checks
 

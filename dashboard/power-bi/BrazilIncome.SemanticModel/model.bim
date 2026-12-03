@@ -68,6 +68,36 @@
             "name": "YoY change",
             "expression": "IF([Federal units in view] = [Prior year federal units] && [Prior year federal units] > 0, DIVIDE([Income - unweighted state mean] - [Prior year income], [Prior year income]), BLANK())",
             "formatString": "0.00%;-0.00%;0.00%"
+          },
+          {
+            "name": "Distrito Federal",
+            "expression": "VAR selectedPeriod = SELECTEDVALUE(Quarters[quarter_code]) RETURN IF(selectedPeriod IN {202501, 202601}, CALCULATE([Income - unweighted state mean], States[state_code] = 53))",
+            "formatString": "\"BRL \"#,0",
+            "displayFolder": "DF and MA comparison"
+          },
+          {
+            "name": "Maranhão",
+            "expression": "VAR selectedPeriod = SELECTEDVALUE(Quarters[quarter_code]) RETURN IF(selectedPeriod IN {202501, 202601}, CALCULATE([Income - unweighted state mean], States[state_code] = 21))",
+            "formatString": "\"BRL \"#,0",
+            "displayFolder": "DF and MA comparison"
+          },
+          {
+            "name": "Earnings gap",
+            "expression": "VAR district = [Distrito Federal] VAR maranhao = [Maranhão] RETURN IF(NOT ISBLANK(district) && NOT ISBLANK(maranhao), district - maranhao)",
+            "formatString": "\"BRL \"#,0",
+            "displayFolder": "DF and MA comparison"
+          },
+          {
+            "name": "DF to MA ratio",
+            "expression": "DIVIDE([Distrito Federal], [Maranhão])",
+            "formatString": "0.00\"×\"",
+            "displayFolder": "DF and MA comparison"
+          },
+          {
+            "name": "Annual gap change",
+            "expression": "VAR currentPeriod = SELECTEDVALUE(Quarters[quarter_code], 202601) VAR currentGap = CALCULATE([Earnings gap], REMOVEFILTERS(Quarters), Quarters[quarter_code] = currentPeriod) VAR previousGap = CALCULATE([Earnings gap], REMOVEFILTERS(Quarters), Quarters[quarter_code] = currentPeriod - 100) RETURN IF(NOT ISBLANK(currentGap) && NOT ISBLANK(previousGap), currentGap - previousGap)",
+            "formatString": "\"BRL \"#,0",
+            "displayFolder": "DF and MA comparison"
           }
         ]
       },
