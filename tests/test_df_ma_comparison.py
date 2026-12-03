@@ -4,7 +4,13 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from src.income_pipeline import build_analytics, load_sidra_snapshot, render_dashboard, render_summary, transform
+from src.income_pipeline import (
+    build_analytics,
+    load_sidra_snapshot,
+    render_dashboard,
+    render_summary,
+    transform,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGING = ROOT / "data/staging/income_by_state_quarter.csv"
