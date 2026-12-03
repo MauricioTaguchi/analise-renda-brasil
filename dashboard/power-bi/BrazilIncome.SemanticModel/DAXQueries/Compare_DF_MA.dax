@@ -1,0 +1,36 @@
+// Real average monthly earnings in BRL. IBGE state codes: DF 53, MA 21.
+// Paste into a new DAX query tab in the BrazilIncome report.
+EVALUATE
+VAR DistrictEarlier =
+    LOOKUPVALUE (
+        'Income'[income_real_brl], 'Income'[state_code], 53, 'Income'[quarter_code], 202501
+    )
+VAR MaranhaoEarlier =
+    LOOKUPVALUE (
+        'Income'[income_real_brl], 'Income'[state_code], 21, 'Income'[quarter_code], 202501
+    )
+VAR DistrictLater =
+    LOOKUPVALUE (
+        'Income'[income_real_brl], 'Income'[state_code], 53, 'Income'[quarter_code], 202601
+    )
+VAR MaranhaoLater =
+    LOOKUPVALUE (
+        'Income'[income_real_brl], 'Income'[state_code], 21, 'Income'[quarter_code], 202601
+    )
+VAR FirstGap = IF ( NOT ISBLANK ( DistrictEarlier ) && NOT ISBLANK ( MaranhaoEarlier ), DistrictEarlier - MaranhaoEarlier )
+VAR LastGap = IF ( NOT ISBLANK ( DistrictLater ) && NOT ISBLANK ( MaranhaoLater ), DistrictLater - MaranhaoLater )
+RETURN
+    UNION (
+        ROW (
+            "Quarter", "Q1 2025", "DF (BRL)", DistrictEarlier, "MA (BRL)", MaranhaoEarlier,
+            "Gap (BRL)", FirstGap, "DF / MA", DIVIDE ( DistrictEarlier, MaranhaoEarlier ),
+            "Change in gap YoY (BRL)", BLANK ()
+        ),
+        ROW (
+            "Quarter", "Q1 2026", "DF (BRL)", DistrictLater, "MA (BRL)", MaranhaoLater,
+            "Gap (BRL)", LastGap, "DF / MA", DIVIDE ( DistrictLater, MaranhaoLater ),
+            "Change in gap YoY (BRL)",
+                IF ( NOT ISBLANK ( FirstGap ) && NOT ISBLANK ( LastGap ), LastGap - FirstGap )
+        )
+    )
+ORDER BY [Quarter]

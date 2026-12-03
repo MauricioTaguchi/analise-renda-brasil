@@ -1,0 +1,8 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/1.0.0/schema.json",
+  "name": "earningscomparison",
+  "displayName": "District and Maranhão",
+  "displayOption": "FitToPage",
+  "height": 655,
+  "width": 1120
+}
