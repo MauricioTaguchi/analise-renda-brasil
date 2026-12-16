@@ -48,7 +48,7 @@ class IncomePipelineTest(unittest.TestCase):
     def test_published_q1_2026_sql_matches_validated_snapshot(self) -> None:
         root = Path(__file__).resolve().parents[1]
         query = (root / "dashboard/power-bi/q1_2026_income_comparison.sql").read_text(encoding="utf-8")
-        snapshot = pd.read_csv(root / "data/staging/income_by_state_quarter.csv", dtype=str, keep_default_na=False)
+        snapshot = pd.read_csv(root / "dashboard/power-bi/snapshot_q1_2026.csv", dtype=str, keep_default_na=False)
 
         with closing(sqlite3.connect(":memory:")) as connection:
             snapshot.to_sql("income", connection, index=False)

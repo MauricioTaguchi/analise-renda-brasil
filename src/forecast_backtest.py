@@ -65,7 +65,7 @@ def main() -> None:
         print(f"{str(label):6s} {len(rows):3d} {last_mae:11.2f} {ols_mae:10.2f}"
               f" {last_rmse:11.2f} {ols_rmse:10.2f}")
     if options.output:
-        results.to_csv(options.output, index=False, float_format="%.6f")
+        results.to_csv(options.output, index=False, float_format="%.6f", lineterminator="\n")
 
 
 if __name__ == "__main__":

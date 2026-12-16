@@ -212,7 +212,8 @@ def df_ma_comparison(ranking: pd.DataFrame) -> tuple[str, list[tuple[str, ...]]]
     return finding, rows
 
 
-def render_summary(ranking: pd.DataFrame, extracted_at: str) -> str:
+def render_summary(ranking: pd.DataFrame, extracted_at: str | None) -> str:
+    source_note = f"Extracted at **{extracted_at}** (UTC)." if extracted_at else "Rebuilt from the [saved snapshot](../data/raw/ibge_sidra_6472.json)."
     highest = ranking.iloc[0]
     lowest = ranking.iloc[-1]
     average = ranking["income_real_brl"].mean()
@@ -226,7 +227,7 @@ def render_summary(ranking: pd.DataFrame, extracted_at: str) -> str:
     return f"""# Executive Summary — Official Continuous PNAD
 
 Source: **IBGE SIDRA, table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}**.
-UTC extraction time: **{extracted_at}**. Latest period: **{highest["quarter"]}**.
+{source_note} The latest quarter is **{highest["quarter"]}**.
 
 ## Key findings
 
@@ -242,7 +243,7 @@ UTC extraction time: **{extracted_at}**. Latest period: **{highest["quarter"]}**
 | --- | ---: | ---: | ---: | ---: |
 {gap_table}
 
-[Reproduce the Q1 2025–Q1 2026 comparison in SQLite](../dashboard/power-bi/df_ma_income_gap.sql).
+[Reproduce the {gap_rows[0][0]}–{gap_rows[1][0]} comparison in SQLite](../dashboard/power-bi/df_ma_income_gap.sql).
 
 ## Responsible interpretation
 
@@ -280,16 +281,18 @@ def render_dashboard(ranking: pd.DataFrame) -> str:
 <section class="card table-wrap" aria-labelledby="df-ma-title"><h2 id="df-ma-title">How did the earnings gap between DF and Maranhão change?</h2>
 <p>{escape(comparison)}</p><table><caption>Average real monthly labor earnings by quarter</caption>
 <thead><tr><th scope="col">Quarter</th><th scope="col">Distrito Federal</th><th scope="col">Maranhão</th><th scope="col">DF minus MA</th><th scope="col">DF / MA</th></tr></thead><tbody>{gap_table}</tbody></table>
-<p><a style="color:#67e8f9" href="https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql">SQL for the Q1 2025–Q1 2026 comparison</a></p></section>
+<p><a style="color:#67e8f9" href="https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql">SQL for the {gap_rows[0][0]}–{gap_rows[1][0]} comparison</a></p></section>
 <section class="card"><h2>Top 10 federative units</h2>{bars}</section><section class="card table-wrap"><h2>Complete ranking</h2><table><thead><tr><th>#</th><th>Unit</th><th>Region</th><th>Income</th><th>YoY</th></tr></thead><tbody>{rows}</tbody></table></section>
 <small>Official indicator: real average monthly income usually received from all jobs. See the repository for methodological limitations.</small></main></body></html>"""
 
 
 def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
     paths = PipelinePaths(root)
+    # A local rebuild must not present its execution time as the original retrieval time.
+    extracted_at = None
     if payload is None:
         payload = fetch_sidra()
-    extracted_at = datetime.now(UTC).isoformat()
+        extracted_at = datetime.now(UTC).isoformat()
     frame = transform(payload)
     validate(frame)
     ranking, trend = build_analytics(frame)
@@ -297,9 +300,9 @@ def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
     for path in [paths.raw, paths.staging, paths.ranking, paths.trend, paths.summary, paths.dashboard]:
         path.parent.mkdir(parents=True, exist_ok=True)
     paths.raw.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    frame.to_csv(paths.staging, index=False)
-    ranking.to_csv(paths.ranking, index=False)
-    trend.to_csv(paths.trend, index=False)
+    frame.to_csv(paths.staging, index=False, lineterminator="\n")
+    ranking.to_csv(paths.ranking, index=False, lineterminator="\n")
+    trend.to_csv(paths.trend, index=False, lineterminator="\n")
     paths.summary.write_text(render_summary(ranking, extracted_at), encoding="utf-8")
     paths.dashboard.write_text(render_dashboard(ranking), encoding="utf-8")
 
