@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 
 from src.income_pipeline import (
-    REGIONS,
     SIDRA_VARIABLE,
+    STATE_CODES,
     build_analytics,
     fetch_sidra,
     format_brl,
@@ -38,9 +38,9 @@ def sidra_row(state: str, state_code: str, quarter: str, value: str) -> dict[str
 def complete_payload(quarters: tuple[str, ...] = ("202301", "202302", "202303", "202304", "202401")):
     payload: list[dict[str, str]] = [{"NC": "Territorial level code"}]
     for quarter_index, quarter in enumerate(quarters):
-        for state_index, state in enumerate(REGIONS, start=1):
+        for state_index, (state, code) in enumerate(STATE_CODES.items(), start=1):
             value = 2000 + state_index * 10 + quarter_index * 100
-            payload.append(sidra_row(state, str(state_index), quarter, str(value)))
+            payload.append(sidra_row(state, code, quarter, str(value)))
     return payload
 
 
@@ -104,6 +104,45 @@ class IncomePipelineTest(unittest.TestCase):
         frame = transform(complete_payload(("202303", "202401")))
         with self.assertRaisesRegex(ValueError, "2023Q4"):
             validate(frame)
+
+    def test_swapped_codes_cannot_reverse_the_sql_comparison(self) -> None:
+        payload = complete_payload()
+        for row in payload[1:]:
+            if row["D1C"] in {"21", "53"}:
+                row["D1C"] = "53" if row["D1C"] == "21" else "21"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "Invalid IBGE code or region"):
+                run(root, payload)
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_known_region_assigned_to_the_wrong_state(self) -> None:
+        frame = transform(complete_payload())
+        frame.loc[frame["state"] == "São Paulo", "region"] = "North"
+        with self.assertRaisesRegex(ValueError, "São Paulo in 202301"):
+            validate(frame)
+
+    def test_non_finite_earnings_stop_publication(self) -> None:
+        payload = complete_payload()
+        payload[1]["V"] = "Infinity"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "finite"):
+                run(root, payload)
+            self.assertEqual(list(root.iterdir()), [])
+
+    @patch("src.income_pipeline.fetch_sidra")
+    def test_truncated_live_window_preserves_the_prior_release(self, fetch: MagicMock) -> None:
+        source = Path(__file__).resolve().parents[1] / "data/raw/ibge_sidra_6472.json"
+        complete = load_sidra_snapshot(source)
+        fetch.return_value = [row for row in complete if row.get("D3C") != "202603"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run(root, complete)
+            before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            with self.assertRaisesRegex(ValueError, "Expected 20 quarters"):
+                run(root)
+            self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*") if p.is_file()})
 
     def test_validation_rejects_invalid_quarter(self) -> None:
         frame = transform(complete_payload(("202405",)))

@@ -7,7 +7,7 @@ from statistics import fmean, linear_regression
 
 import pandas as pd
 
-from src.income_pipeline import SIDRA_TABLE, SIDRA_VARIABLE, validate
+from src.income_pipeline import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,11 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def backtest(frame: pd.DataFrame, test_quarters: int = 4) -> pd.DataFrame:
     """Refit only on realized outcomes strictly before each forecast target."""
     validate(frame)
-    if not (frame["source_table"].astype(str).eq(SIDRA_TABLE).all()
-            and frame["source_variable"].astype(str).eq(SIDRA_VARIABLE).all()):
-        raise ValueError("Expected SIDRA table 6472, variable 5933.")
-    if not frame["income_real_brl"].map(math.isfinite).all():
-        raise ValueError("Earnings must be finite.")
     panel = frame.pivot(index="quarter_code", columns="state", values="income_real_brl").sort_index()
     if not 1 <= test_quarters <= len(panel) - 3:
         raise ValueError("Keep at least three training quarters and one test quarter.")

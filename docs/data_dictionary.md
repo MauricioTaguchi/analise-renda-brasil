@@ -25,7 +25,7 @@
 |---|---|---|
 | income_year_ago_brl | float | Income for the same federative unit four quarters earlier |
 | yoy_pct | float | Four-quarter percentage change |
-| rank | integer | Latest-quarter income rank in descending order |
+| rank | integer | Descending rank in the latest quarter. Ties share a rank and the next rank follows without a gap. |
 
 ## Official trend dataset
 
@@ -40,11 +40,24 @@
 | min_brl | float | Lowest federative-unit value |
 | max_brl | float | Highest federative-unit value |
 
-## Complementary synthetic dataset
+## Forecasts
+
+Each row in [forecast_backtest.csv](../data/analytics/forecast_backtest.csv) covers one federal unit and one forecast quarter. All three monetary fields are in reais per month.
+
+| Column | Description |
+| --- | --- |
+| origin | Last observed quarter used in the forecast, in YYYYQQ format |
+| target | Quarter being predicted, one quarter after the origin |
+| state | Federal unit name |
+| actual_brl | Observed mean earnings in the target quarter |
+| last_value_brl | Earnings at the forecast origin, carried forward as a benchmark |
+| regression_brl | Origin value plus the change estimated by the regression |
+
+## Synthetic data for the notebooks
 
 `data/brazil_income_clean.csv`
 
-> This portfolio dataset is synthetic. It demonstrates the analytical workflow and must not be used for real-world economic conclusions.
+These yearly examples use invented values. Their two-letter abbreviations differ from the numeric IBGE codes in the quarterly series.
 
 | Column | Type | Description |
 |---|---|---|
@@ -55,4 +68,4 @@
 | population | integer | Estimated population |
 | minimum_wage_brl | integer | Reference minimum wage |
 | income_in_minimum_wages | float | Average income divided by minimum wage |
-| estimated_total_income_brl | float | Income multiplied by population; analytical proxy only |
+| estimated_total_income_brl | float | Income multiplied by population in the synthetic example |

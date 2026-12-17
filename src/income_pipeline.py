@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,39 +13,45 @@ import pandas as pd
 
 SIDRA_TABLE = "6472"
 SIDRA_VARIABLE = "5933"
+WINDOW_QUARTERS = 20
+GAP_SQL = "https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql"
 SIDRA_URL = (
-    f"https://apisidra.ibge.gov.br/values/t/{SIDRA_TABLE}/n3/all/v/{SIDRA_VARIABLE}/p/last%2020?formato=json"
+    f"https://apisidra.ibge.gov.br/values/t/{SIDRA_TABLE}/n3/all/v/{SIDRA_VARIABLE}/p/last%20{WINDOW_QUARTERS}?formato=json"
 )
 
-REGIONS = {
-    "Rondônia": "North",
-    "Acre": "North",
-    "Amazonas": "North",
-    "Roraima": "North",
-    "Pará": "North",
-    "Amapá": "North",
-    "Tocantins": "North",
-    "Maranhão": "Northeast",
-    "Piauí": "Northeast",
-    "Ceará": "Northeast",
-    "Rio Grande do Norte": "Northeast",
-    "Paraíba": "Northeast",
-    "Pernambuco": "Northeast",
-    "Alagoas": "Northeast",
-    "Sergipe": "Northeast",
-    "Bahia": "Northeast",
-    "Minas Gerais": "Southeast",
-    "Espírito Santo": "Southeast",
-    "Rio de Janeiro": "Southeast",
-    "São Paulo": "Southeast",
-    "Paraná": "South",
-    "Santa Catarina": "South",
-    "Rio Grande do Sul": "South",
-    "Mato Grosso do Sul": "Central-West",
-    "Mato Grosso": "Central-West",
-    "Goiás": "Central-West",
-    "Distrito Federal": "Central-West",
+# The SQL comparison uses the IBGE codes. The Python report uses the names.
+# Check both against the same reference before publishing either result.
+FEDERATIVE_UNITS = {
+    "Rondônia": ("11", "North"),
+    "Acre": ("12", "North"),
+    "Amazonas": ("13", "North"),
+    "Roraima": ("14", "North"),
+    "Pará": ("15", "North"),
+    "Amapá": ("16", "North"),
+    "Tocantins": ("17", "North"),
+    "Maranhão": ("21", "Northeast"),
+    "Piauí": ("22", "Northeast"),
+    "Ceará": ("23", "Northeast"),
+    "Rio Grande do Norte": ("24", "Northeast"),
+    "Paraíba": ("25", "Northeast"),
+    "Pernambuco": ("26", "Northeast"),
+    "Alagoas": ("27", "Northeast"),
+    "Sergipe": ("28", "Northeast"),
+    "Bahia": ("29", "Northeast"),
+    "Minas Gerais": ("31", "Southeast"),
+    "Espírito Santo": ("32", "Southeast"),
+    "Rio de Janeiro": ("33", "Southeast"),
+    "São Paulo": ("35", "Southeast"),
+    "Paraná": ("41", "South"),
+    "Santa Catarina": ("42", "South"),
+    "Rio Grande do Sul": ("43", "South"),
+    "Mato Grosso do Sul": ("50", "Central-West"),
+    "Mato Grosso": ("51", "Central-West"),
+    "Goiás": ("52", "Central-West"),
+    "Distrito Federal": ("53", "Central-West"),
 }
+STATE_CODES = {name: code for name, (code, _) in FEDERATIVE_UNITS.items()}
+REGIONS = {name: region for name, (_, region) in FEDERATIVE_UNITS.items()}
 
 
 @dataclass(frozen=True)
@@ -135,12 +142,17 @@ def validate(frame: pd.DataFrame) -> None:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
     if frame[list(required)].isnull().any().any():
         raise ValueError("The staging layer contains null values in required fields.")
+    if not (
+        frame["source_table"].astype(str).eq(SIDRA_TABLE).all()
+        and frame["source_variable"].astype(str).eq(SIDRA_VARIABLE).all()
+    ):
+        raise ValueError(f"Expected SIDRA table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}.")
+    if not frame["income_real_brl"].map(math.isfinite).all():
+        raise ValueError("Earnings must be finite.")
     if (frame["income_real_brl"] <= 0).any():
         raise ValueError("Non-positive income values were found.")
     if frame.duplicated(["quarter_code", "state_code"]).any():
         raise ValueError("Duplicate observations were found for the same federative unit and quarter.")
-    if (frame["region"] == "Unclassified").any():
-        raise ValueError("At least one federative unit has no region classification.")
     quarter_codes = frame["quarter_code"].astype(str)
     if frame.empty or not quarter_codes.str.fullmatch(r"[1-9][0-9]{3}0[1-4]").all():
         raise ValueError("Expected calendar quarter codes in YYYY01 to YYYY04 format.")
@@ -154,8 +166,16 @@ def validate(frame: pd.DataFrame) -> None:
     for code, quarter in frame.groupby("quarter_code"):
         if set(quarter["state"]) != REGIONS.keys() or quarter["state_code"].nunique() != len(REGIONS):
             raise ValueError(f"Quarter {code} does not contain all 27 Brazilian federative units.")
-    if frame.groupby("state")["state_code"].nunique().gt(1).any():
-        raise ValueError("Federative unit codes must be consistent across quarters.")
+    # A repeated swap passes uniqueness and historical consistency checks.
+    wrong_code = frame["state_code"].astype(str).ne(frame["state"].map(STATE_CODES))
+    wrong_region = frame["region"].ne(frame["state"].map(REGIONS))
+    mismatched = wrong_code | wrong_region
+    if mismatched.any():
+        row = frame.loc[mismatched].iloc[0]
+        raise ValueError(
+            f"Invalid IBGE code or region for {row['state']} in {row['quarter_code']}: "
+            f"received {row['state_code']} / {row['region']}."
+        )
 
 
 def build_analytics(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -208,7 +228,7 @@ def df_ma_comparison(ranking: pd.DataFrame) -> tuple[str, list[tuple[str, ...]]]
         finding = "The difference in real monthly earnings was unchanged from the same quarter a year earlier."
     else:
         direction = "increased" if change > 0 else "decreased"
-        finding = f"The DF-minus-Maranhão difference in real monthly earnings {direction} by R$ {format_brl(abs(change))}."
+        finding = f"The gap in real monthly earnings between Distrito Federal and Maranhão {direction} by R$ {format_brl(abs(change))}."
     return finding, rows
 
 
@@ -221,36 +241,36 @@ def render_summary(ranking: pd.DataFrame, extracted_at: str | None) -> str:
     growth_line = ""
     if not valid_yoy.empty:
         growth = valid_yoy.iloc[0]
-        growth_line = f"- Highest 12-month change: **{growth['state']} ({growth['yoy_pct']:.2f}%)**.\n"
+        growth_line = (
+            f"The highest annual rate of change was **{growth['yoy_pct']:.2f}%** "
+            f"in **{growth['state']}**."
+        )
     comparison, gap_rows = df_ma_comparison(ranking)
     gap_table = "\n".join("| " + " | ".join(row) + " |" for row in gap_rows)
-    return f"""# Executive Summary — Official Continuous PNAD
+    return f"""# Executive Summary · Real monthly earnings in {highest["quarter"]}
 
-Source: **IBGE SIDRA, table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}**.
-{source_note} The latest quarter is **{highest["quarter"]}**.
-
-## Key findings
-
-- Highest real average monthly income: **{highest["state"]} — R$ {format_brl(highest["income_real_brl"])}**.
-- Lowest real average monthly income: **{lowest["state"]} — R$ {format_brl(lowest["income_real_brl"])}**.
-- Simple average across the 27 federative units: **R$ {format_brl(average)}**.
+IBGE reported the highest average in **{highest["state"]}** (R$ {format_brl(highest["income_real_brl"])})
+and the lowest in **{lowest["state"]}** (R$ {format_brl(lowest["income_real_brl"])}).
 {growth_line}
+
 ## How did the earnings gap between DF and Maranhão change?
 
-{comparison} Each value is a state-level survey estimate of average real monthly labor earnings.
+{comparison}
 
 | Quarter | Distrito Federal | Maranhão | DF minus MA | DF / MA |
 | --- | ---: | ---: | ---: | ---: |
 {gap_table}
 
-[Reproduce the {gap_rows[0][0]}–{gap_rows[1][0]} comparison in SQLite](../dashboard/power-bi/df_ma_income_gap.sql).
+[Reproduce the {gap_rows[0][0]}–{gap_rows[1][0]} comparison in SQLite]({GAP_SQL}).
 
-## Responsible interpretation
+## What the average measures
 
-The indicator represents the real average monthly income usually received from all jobs by employed
-people with labor income. The simple average across federative units is a descriptive territorial
-measure and does not replace the official population-weighted national estimate published by IBGE.
-Methodological revisions and Continuous PNAD updates may change the historical series.
+The simple mean across 27 federal units was **R$ {format_brl(average)}**. It gives each state and
+Distrito Federal equal weight. Estimating earnings for workers across Brazil requires survey weights.
+
+The [Continuous PNAD survey](https://sidra.ibge.gov.br/tabela/{SIDRA_TABLE}) measures usual real
+monthly earnings from all jobs for employed people aged 14 and over with labor income.
+This comparison uses SIDRA table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}. {source_note}
 """
 
 
@@ -276,25 +296,34 @@ def render_dashboard(ranking: pd.DataFrame) -> str:
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Income by Federative Unit — Continuous PNAD</title>
-<style>body{{font-family:Inter,system-ui,sans-serif;margin:0;background:#07111f;color:#e7eef8}}main{{max-width:1100px;margin:auto;padding:40px 20px}}.eyebrow{{color:#67e8f9;text-transform:uppercase;letter-spacing:.12em}}h1{{font-size:clamp(2rem,5vw,4rem);margin:.3rem 0}}.card{{background:#0f1d2f;border:1px solid #24364d;border-radius:18px;padding:24px;margin:22px 0}}.bar-row{{display:grid;grid-template-columns:170px 1fr 120px;gap:14px;align-items:center;margin:12px 0}}.track{{height:16px;background:#1c2d43;border-radius:99px;overflow:hidden}}.bar{{height:100%;background:linear-gradient(90deg,#22d3ee,#38bdf8);border-radius:99px}}table{{width:100%;border-collapse:collapse}}th,td{{padding:12px;border-bottom:1px solid #24364d;text-align:left}}small{{color:#9fb1c7}}@media(max-width:650px){{main{{padding:28px 14px}}.card{{padding:18px 14px}}.bar-row{{grid-template-columns:90px 1fr 88px;gap:8px;font-size:.78rem}}.table-wrap{{overflow:auto}}th,td{{padding:8px 4px;font-size:.75rem}}}}</style></head>
-<body><main><p class="eyebrow">IBGE SIDRA · table {SIDRA_TABLE}</p><h1>Real income by Brazilian federative unit</h1><p>Latest period: {latest}. The project pipeline produces this static, reproducible dashboard.</p>
+<style>body{{font-family:Inter,system-ui,sans-serif;margin:0;background:#07111f;color:#e7eef8}}main{{max-width:1100px;margin:auto;padding:40px 20px}}.eyebrow{{color:#67e8f9;text-transform:uppercase;letter-spacing:.12em}}h1{{font-size:clamp(2rem,5vw,4rem);margin:.3rem 0}}.card{{background:#0f1d2f;border:1px solid #24364d;border-radius:18px;padding:24px;margin:22px 0}}.bar-row{{display:grid;grid-template-columns:170px 1fr 120px;gap:14px;align-items:center;margin:12px 0}}.track{{height:16px;background:#1c2d43;border-radius:99px;overflow:hidden}}.bar{{height:100%;background:linear-gradient(90deg,#22d3ee,#38bdf8);border-radius:99px}}table{{width:100%;border-collapse:collapse}}th,td{{padding:12px;border-bottom:1px solid #24364d;text-align:left}}small{{color:#9fb1c7}}@media(max-width:650px){{main{{padding:28px 14px}}.card{{padding:18px 14px}}.bar-row{{grid-template-columns:90px 1fr 88px;gap:8px;font-size:.78rem}}.table-wrap{{overflow:auto}}th,td{{padding:8px 4px;font-size:.75rem}}}}
+@media(max-width:375px){{
+  main{{padding-inline:8px}}
+  .table-wrap{{padding-inline:8px}}
+  th,td{{padding-inline:2px}}
+}}
+</style></head>
+<body><main><p class="eyebrow">IBGE SIDRA · table {SIDRA_TABLE}</p><h1>Real income by Brazilian federative unit</h1><p>{latest} · Average real monthly earnings from all jobs across Brazil’s 26 states and Distrito Federal.</p>
 <section class="card table-wrap" aria-labelledby="df-ma-title"><h2 id="df-ma-title">How did the earnings gap between DF and Maranhão change?</h2>
 <p>{escape(comparison)}</p><table><caption>Average real monthly labor earnings by quarter</caption>
 <thead><tr><th scope="col">Quarter</th><th scope="col">Distrito Federal</th><th scope="col">Maranhão</th><th scope="col">DF minus MA</th><th scope="col">DF / MA</th></tr></thead><tbody>{gap_table}</tbody></table>
-<p><a style="color:#67e8f9" href="https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql">SQL for the {gap_rows[0][0]}–{gap_rows[1][0]} comparison</a></p></section>
-<section class="card"><h2>Top 10 federative units</h2>{bars}</section><section class="card table-wrap"><h2>Complete ranking</h2><table><thead><tr><th>#</th><th>Unit</th><th>Region</th><th>Income</th><th>YoY</th></tr></thead><tbody>{rows}</tbody></table></section>
-<small>Official indicator: real average monthly income usually received from all jobs. See the repository for methodological limitations.</small></main></body></html>"""
+<p><a style="color:#67e8f9" href="{GAP_SQL}">SQL for the {gap_rows[0][0]}–{gap_rows[1][0]} comparison</a></p></section>
+<section class="card"><h2>Top 10 federative units</h2>{bars}</section><section class="card table-wrap"><h2>Complete ranking</h2><table><thead><tr><th scope="col">Rank</th><th scope="col">Unit</th><th scope="col">Region</th><th scope="col">Income</th><th scope="col">YoY</th></tr></thead><tbody>{rows}</tbody></table></section>
+<small>Annual changes compare the same calendar quarter one year apart. A dash means the earlier estimate is unavailable. The estimates come from IBGE Continuous PNAD, table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}.</small></main></body></html>"""
 
 
 def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
     paths = PipelinePaths(root)
     # A local rebuild must not present its execution time as the original retrieval time.
     extracted_at = None
-    if payload is None:
+    live_request = payload is None
+    if live_request:
         payload = fetch_sidra()
         extracted_at = datetime.now(UTC).isoformat()
     frame = transform(payload)
     validate(frame)
+    if live_request and frame["quarter_code"].nunique() != WINDOW_QUARTERS:
+        raise ValueError(f"Expected {WINDOW_QUARTERS} quarters in the SIDRA response.")
     ranking, trend = build_analytics(frame)
 
     for path in [paths.raw, paths.staging, paths.ranking, paths.trend, paths.summary, paths.dashboard]:
@@ -308,7 +337,7 @@ def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Official Continuous PNAD income pipeline powered by SIDRA.")
+    parser = argparse.ArgumentParser(description="Build quarterly earnings tables and a report from SIDRA or a saved response.")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument(
         "--input",

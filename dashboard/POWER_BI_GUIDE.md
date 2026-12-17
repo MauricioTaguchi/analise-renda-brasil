@@ -1,16 +1,12 @@
-# Power BI Dashboard — Brazil Income Analysis
+# Power BI exercise with synthetic annual data
 
-For the validated report based on the official IBGE snapshot, see [Brazil Income in Power BI Desktop](power-bi/README.md).
+Use [the sample CSV](../data/brazil_income_clean.csv) to compare a simple average with a population-weighted average in Power BI. The people and incomes in this exercise are simulated.
 
-This legacy guide describes a professional Power BI dashboard built from `data/brazil_income_clean.csv`.
-
-> The underlying dataset is synthetic and exists only to demonstrate an analytical workflow. Its values do not represent official Brazilian statistics.
+For the quarterly IBGE figures and the original Desktop file, open the [Q1 2026 report](power-bi/README.md).
 
 ## Data model
 
-Single table: `brazil_income_clean`
-
-Recommended columns:
+Import the CSV as `brazil_income_clean`. The measures below use these columns.
 
 - `year`
 - `state_code`
