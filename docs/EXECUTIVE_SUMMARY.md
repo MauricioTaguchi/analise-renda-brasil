@@ -1,29 +1,25 @@
-# Executive Summary — Official Continuous PNAD
+# Executive Summary · Real monthly earnings in Q3 2026
 
-Source: **IBGE SIDRA, table 6472, variable 5933**.
-Rebuilt from the [saved snapshot](../data/raw/ibge_sidra_6472.json). The latest quarter is **Q3 2026**.
-
-## Key findings
-
-- Highest real average monthly income: **Distrito Federal — R$ 6,306.00**.
-- Lowest real average monthly income: **Maranhão — R$ 2,280.00**.
-- Simple average across the 27 federative units: **R$ 3,481.52**.
-- Highest 12-month change: **Ceará (14.78%)**.
+IBGE reported the highest average in **Distrito Federal** (R$ 6,306.00)
+and the lowest in **Maranhão** (R$ 2,280.00).
+The highest annual rate of change was **14.78%** in **Ceará**.
 
 ## How did the earnings gap between DF and Maranhão change?
 
-The DF-minus-Maranhão difference in real monthly earnings decreased by R$ 105.00. Each value is a state-level survey estimate of average real monthly labor earnings.
+The gap in real monthly earnings between Distrito Federal and Maranhão decreased by R$ 105.00.
 
 | Quarter | Distrito Federal | Maranhão | DF minus MA | DF / MA |
 | --- | ---: | ---: | ---: | ---: |
 | Q3 2025 | R$ 6,430.00 | R$ 2,299.00 | R$ 4,131.00 | 2.80× |
 | Q3 2026 | R$ 6,306.00 | R$ 2,280.00 | R$ 4,026.00 | 2.77× |
 
-[Reproduce the Q3 2025–Q3 2026 comparison in SQLite](../dashboard/power-bi/df_ma_income_gap.sql).
+[Reproduce the Q3 2025–Q3 2026 comparison in SQLite](https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql).
 
-## Responsible interpretation
+## What the average measures
 
-The indicator represents the real average monthly income usually received from all jobs by employed
-people with labor income. The simple average across federative units is a descriptive territorial
-measure and does not replace the official population-weighted national estimate published by IBGE.
-Methodological revisions and Continuous PNAD updates may change the historical series.
+The simple mean across 27 federal units was **R$ 3,481.52**. It gives each state and
+Distrito Federal equal weight. Estimating earnings for workers across Brazil requires survey weights.
+
+The [Continuous PNAD survey](https://sidra.ibge.gov.br/tabela/6472) measures usual real
+monthly earnings from all jobs for employed people aged 14 and over with labor income.
+This comparison uses SIDRA table 6472, variable 5933. Rebuilt from the [saved snapshot](../data/raw/ibge_sidra_6472.json).
