@@ -60,4 +60,14 @@ For the [forecast backtest](docs/FORECAST_BACKTEST.md), I compared a linear regr
 
 The [notebooks](notebooks/), [SQL exercises](sql/), [charts](images/) and [earlier Power BI guide](dashboard/POWER_BI_GUIDE.md) use a separate **synthetic dataset**. The [data dictionary](docs/data_dictionary.md) distinguishes those files from the survey data. To run the notebooks, install `requirements-notebooks.txt`.
 
+### Running the SQL exercise
+
+From the repository root, use a fresh PostgreSQL session in a local practice database. Replace `income_lab` with its name.
+
+```bash
+psql -X -v ON_ERROR_STOP=on --single-transaction -d income_lab -f sql/schema.sql -f sql/load.sql -f sql/analysis.sql
+```
+
+The session loads 162 synthetic rows into a temporary table and runs five queries. Closing the session discards the sample. Running the load on its own in a fresh session fails because it targets `pg_temp.brazil_income` explicitly. An existing permanent table of the same name stays untouched.
+
 [Maurício Taguchi](https://www.linkedin.com/in/mauriciotaguchi/) · [Portfolio](https://mauriciotaguchi.com.br/?lang=en) · [GitHub](https://github.com/MauricioTaguchi) · [CI results](https://github.com/MauricioTaguchi/analise-renda-brasil/actions/workflows/ci.yml)

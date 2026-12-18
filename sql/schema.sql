@@ -1,7 +1,5 @@
--- PostgreSQL schema for the complementary synthetic dataset.
-DROP TABLE IF EXISTS brazil_income;
-
-CREATE TABLE brazil_income (
+-- Run this exercise in a fresh session. The sample disappears on disconnect.
+CREATE TEMPORARY TABLE brazil_income (
   year INTEGER NOT NULL,
   state_code VARCHAR(2) NOT NULL,
   region VARCHAR(20) NOT NULL,
