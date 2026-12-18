@@ -4,14 +4,17 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import cache
 from html import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pandas as pd
+
+from src.forecast import TEST_QUARTERS, TRAINING_QUARTERS, forecast_csv, predict
 
 SIDRA_TABLE = "6472"
 SIDRA_VARIABLE = "5933"
@@ -85,6 +88,10 @@ class PipelinePaths:
         return self.root / "data" / "analytics" / "national_income_trend.csv"
 
     @property
+    def forecast(self) -> Path:
+        return self.root / "data" / "analytics" / "forecast_backtest.csv"
+
+    @property
     def summary(self) -> Path:
         return self.root / "docs" / "EXECUTIVE_SUMMARY.md"
 
@@ -123,17 +130,18 @@ def staging_sha256(frame: pd.DataFrame) -> str:
     return sha256(ordered.to_csv(index=False, lineterminator="\n"))
 
 
-@cache
 def published_quarters() -> dict[str, set[str]]:
     """Map each exact quarter to all registered snapshots that contain it."""
     sources: dict[str, set[str]] = {}
+    if not RELEASES:
+        raise ValueError("The SIDRA release register is empty.")
     for release in RELEASES:
         path = ROOT / release["staging_path"]
-        if not path.exists():
-            continue
+        if not path.is_file():
+            raise ValueError(f"Missing SIDRA reference: {path}")
         panel = pd.read_csv(path)
         if staging_sha256(panel) != release["staging_sha256"]:
-            continue  # Never use a changed local file as evidence for a registered release.
+            raise ValueError(f"Changed SIDRA reference: {path}")
         for _, quarter in panel.groupby("quarter_code"):
             sources.setdefault(staging_sha256(quarter), set()).add(release["raw_sha256"])
     return sources
@@ -145,10 +153,11 @@ def check_source(frame: pd.DataFrame) -> None:
     registered = any(fingerprint == release["staging_sha256"] for release in RELEASES)
     if (expected is None and not registered) or (expected is not None and expected != fingerprint):
         raise ValueError("Panel does not match a single source extract. Rebuild it from one SIDRA response.")
+    # Read the registered files on every check, even after another successful run.
+    known = published_quarters()
     if registered:
         return
     # The input JSON itself may have been assembled from more than one download.
-    known = published_quarters()
     matches = [known.get(staging_sha256(group)) for _, group in frame.groupby("quarter_code")]
     identified = [sources for sources in matches if sources]
     if identified and not set.intersection(*identified):
@@ -437,8 +446,49 @@ def load_staging(path: Path) -> pd.DataFrame:
     return frame
 
 
-def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
-    paths = PipelinePaths(root)
+def matches_edition(root: Path, files: dict[Path, str]) -> bool:
+    if not (root / "release.json").is_file():
+        return False
+    existing = {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+    return existing == files.keys() and all(
+        (root / name).read_bytes() == text.encode("utf-8") for name, text in files.items()
+    )
+
+
+def publish(root: Path, files: dict[Path, str]) -> None:
+    """Publish a complete directory in one rename. Existing editions are immutable."""
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise FileExistsError(f"Expected a new directory for this edition: {root}")
+    if any((parent / "release.json").is_file() for parent in root.resolve().parents):
+        raise FileExistsError("Choose a directory outside the published edition.")
+    if root.exists() and any(root.iterdir()):
+        if matches_edition(root, files):
+            return
+        raise FileExistsError(f"Refusing to replace an existing edition. Choose a new --root: {root}")
+
+    root.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root.parent, prefix=".income-") as directory:
+        pending = Path(directory)
+        for name, text in files.items():
+            path = pending / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+        if not matches_edition(pending, files):
+            raise OSError("Incomplete write. The new edition was not published.")
+        load_staging(PipelinePaths(pending).staging)
+        # Windows cannot rename a directory over an existing empty directory.
+        empty_target = os.name == "nt" and root.is_dir()
+        if empty_target:
+            root.rmdir()  # Fails if a concurrent publisher populated it.
+        try:
+            pending.rename(root)
+        except OSError:
+            if empty_target:
+                root.mkdir(exist_ok=True)
+            raise
+
+
+def run(root: Path | None, payload: list[dict[str, str]] | None = None) -> Path:
     # A local rebuild must not present its execution time as the original retrieval time.
     extracted_at = None
     live_request = payload is None
@@ -452,20 +502,35 @@ def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
     raw = raw_json(payload)
     manifest = release_manifest(frame, raw, extracted_at)
 
-    for path in [paths.raw, paths.staging, paths.ranking, paths.trend, paths.summary, paths.dashboard]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    paths.raw.write_text(raw, encoding="utf-8", newline="\n")
-    frame.to_csv(paths.staging, index=False, lineterminator="\n")
-    paths.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
-    ranking.to_csv(paths.ranking, index=False, lineterminator="\n")
-    trend.to_csv(paths.trend, index=False, lineterminator="\n")
-    paths.summary.write_text(render_summary(ranking, extracted_at), encoding="utf-8")
-    paths.dashboard.write_text(render_dashboard(ranking), encoding="utf-8")
+    paths = PipelinePaths(Path("."))
+    files = {
+        paths.raw: raw,
+        paths.staging: frame.to_csv(index=False, lineterminator="\n"),
+        paths.manifest: json.dumps(manifest, indent=2) + "\n",
+        paths.ranking: ranking.to_csv(index=False, lineterminator="\n"),
+        paths.trend: trend.to_csv(index=False, lineterminator="\n"),
+        paths.summary: render_summary(ranking, extracted_at),
+        paths.dashboard: render_dashboard(ranking),
+    }
+    if frame["quarter_code"].nunique() >= TRAINING_QUARTERS + TEST_QUARTERS:
+        files[paths.forecast] = forecast_csv(predict(frame))
+
+    index = {
+        "staging_sha256": manifest["staging_sha256"],
+        "forecast_quarters": TEST_QUARTERS if paths.forecast in files else 0,
+        "sha256": {name.as_posix(): sha256(text) for name, text in files.items()},
+    }
+    release = json.dumps(index, indent=2) + "\n"
+    files[Path("release.json")] = release
+    if root is None:
+        root = ROOT / "build" / f"{manifest['last_quarter']}-{sha256(release)[:16]}"
+    publish(root, files)
+    return root
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build quarterly earnings tables and a report from SIDRA or a saved response.")
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--root", type=Path, help="New output directory. Defaults to a versioned path under build/.")
     parser.add_argument(
         "--input",
         type=Path,
@@ -473,7 +538,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     payload = load_sidra_snapshot(args.input.resolve()) if args.input else None
-    run(args.root.resolve(), payload)
+    print(run(args.root, payload))
 
 
 if __name__ == "__main__":

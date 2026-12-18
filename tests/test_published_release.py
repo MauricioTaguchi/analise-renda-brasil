@@ -19,7 +19,7 @@ def test_offline_rebuild_matches_published_artifacts():
         run(rebuilt.root, payload)
         for artifact in (
             rebuilt.raw, rebuilt.staging, rebuilt.manifest, rebuilt.ranking,
-            rebuilt.trend, rebuilt.dashboard, rebuilt.summary,
+            rebuilt.trend, rebuilt.dashboard, rebuilt.summary, rebuilt.forecast,
         ):
             published = ROOT / artifact.relative_to(rebuilt.root)
             assert artifact.read_text(encoding="utf-8") == published.read_text(encoding="utf-8"), artifact.name

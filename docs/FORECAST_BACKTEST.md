@@ -42,4 +42,4 @@ python -m src.forecast_backtest
 python -m pytest
 ```
 
-The command prints both metrics by quarter and overall. The [published CSV](../data/analytics/forecast_backtest.csv) stores forecasts to six decimal places. Scores are computed before display rounding. The staging CSV has SHA-256 `c9baf773e765d962af1f2217f6ef32c5814eaf6d57039dcf89a10c39374c4f9f` (UTF-8, LF). The [raw SIDRA response](../data/raw/ibge_sidra_6472.json), [forecast code](../src/forecast_backtest.py) and [regression tests](../tests/test_forecast_backtest.py) are included.
+The command prints both metrics by quarter and overall. The [published CSV](../data/analytics/forecast_backtest.csv) stores forecasts to six decimal places. Scores are computed before display rounding. The staging CSV has SHA-256 `c9baf773e765d962af1f2217f6ef32c5814eaf6d57039dcf89a10c39374c4f9f` (UTF-8, LF). The [raw SIDRA response](../data/raw/ibge_sidra_6472.json), [forecast code](../src/forecast.py) and [regression tests](../tests/test_forecast_backtest.py) are included.

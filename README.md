@@ -33,18 +33,20 @@ These commands work offline after installation. They read the [saved response](d
 
 ```bash
 python -m src.income_pipeline --input data/raw/ibge_sidra_6472.json --root build/replay
-python -m src.forecast_backtest --input build/replay/data/staging/income_by_state_quarter.csv --output build/replay/data/analytics/forecast_backtest.csv
+python -m src.forecast_backtest --input build/replay/data/staging/income_by_state_quarter.csv
 python -m pytest
 ruff check src tests
 ```
 
-Open `build/replay/dashboard/index.html` in a browser. The [ranking](data/analytics/latest_income_ranking.csv) and [quarterly series](data/analytics/national_income_trend.csv) are also available as CSVs. The [release tests](tests/test_published_release.py) rebuild the published files in a temporary directory and check the forecast errors.
+The first command writes the full edition, including the four-quarter backtest. The second prints the errors. Open `build/replay/dashboard/index.html` in a browser. The [ranking](data/analytics/latest_income_ranking.csv) and [quarterly series](data/analytics/national_income_trend.csv) are also available as CSVs. The [release tests](tests/test_published_release.py) rebuild the published files in a temporary directory and check the forecast errors.
 
 Keep the generated `data/raw/` and `data/staging/` directories together for forecasting. The backtest checks the CSV against the saved response and its [manifest](data/staging/income_by_state_quarter.manifest.json). A standalone CSV must match one of the [two published extracts](data/releases.json).
 
 To check only the DF and Maranhão results, run `python -m unittest discover -s tests -p "test_df_ma_comparison.py" -v`. This loads the two extracts separately into SQLite and checks both the archived and revised Q1 figures.
 
-To fetch the latest 20 quarters from SIDRA, run `python -m src.income_pipeline --root build/latest`. The dates and earlier estimates can change when IBGE updates the series.
+To fetch the latest 20 quarters from SIDRA, run `python -m src.income_pipeline`. The command prints a directory under `build/` identified by the last quarter and a digest of the edition. Earlier earnings estimates can change when IBGE updates the series.
+
+I keep each download in its own directory so the figures, dashboard and forecasts always travel together. With `--root`, choose a new or empty directory. Repeating an identical build reuses the existing files. If the contents differ, the command stops and leaves that directory intact. The [publication checks](docs/ARCHITECTURE.md#publishing-an-edition) describe how to verify a build.
 
 ## Power BI and forecasting
 
