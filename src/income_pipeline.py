@@ -131,7 +131,7 @@ def published_quarters() -> dict[str, set[str]]:
         path = ROOT / release["staging_path"]
         if not path.exists():
             continue
-        panel = pd.read_csv(path, float_precision="round_trip")
+        panel = pd.read_csv(path)
         if staging_sha256(panel) != release["staging_sha256"]:
             continue  # Never use a changed local file as evidence for a registered release.
         for _, quarter in panel.groupby("quarter_code"):
@@ -415,7 +415,7 @@ def release_manifest(frame: pd.DataFrame, raw: str, extracted_at: str | None) ->
 
 def load_staging(path: Path) -> pd.DataFrame:
     """Verify a generated CSV against its source, or accept a registered standalone release."""
-    frame = pd.read_csv(path, float_precision="round_trip")
+    frame = pd.read_csv(path)
     manifest_path = path.with_suffix(".manifest.json")
     if manifest_path.is_file():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
