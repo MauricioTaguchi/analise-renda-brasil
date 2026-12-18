@@ -1,0 +1,16 @@
+[
+  {
+    "retrieved_on": "2026-08-15",
+    "staging_path": "dashboard/power-bi/snapshot_q1_2026.csv",
+    "price_reference_period": null,
+    "raw_sha256": "2170a1eec85f44a9b5245ca1869c05d1830bb179979eb9030cd8b58e889f1bcf",
+    "staging_sha256": "61942149fdaad3fb9c5e899b1bf8d8d200a32c3ba5ac59cc3853f7069b247b2a"
+  },
+  {
+    "retrieved_on": "2026-12-15",
+    "staging_path": "data/staging/income_by_state_quarter.csv",
+    "price_reference_period": null,
+    "raw_sha256": "16e450a788d907f0548011c088589682caa2d3dffbba69d2a9bca7efb1e7f6c5",
+    "staging_sha256": "c9baf773e765d962af1f2217f6ef32c5814eaf6d57039dcf89a10c39374c4f9f"
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "source_url": "https://apisidra.ibge.gov.br/values/t/6472/n3/all/v/5933/p/last%2020?formato=json",
+  "territorial_level": "3",
+  "unit_code": "38",
+  "retrieved_on": "2026-12-15",
+  "price_reference_period": null,
+  "first_quarter": "202104",
+  "last_quarter": "202603",
+  "observations": 540,
+  "raw_sha256": "16e450a788d907f0548011c088589682caa2d3dffbba69d2a9bca7efb1e7f6c5",
+  "staging_sha256": "c9baf773e765d962af1f2217f6ef32c5814eaf6d57039dcf89a10c39374c4f9f"
+}

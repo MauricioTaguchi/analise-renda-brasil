@@ -7,6 +7,7 @@ from pathlib import Path
 from src.income_pipeline import (
     build_analytics,
     load_sidra_snapshot,
+    rank_latest,
     render_dashboard,
     render_summary,
     transform,
@@ -38,7 +39,7 @@ class IncomeGapSQLTest(unittest.TestCase):
                           "Q3 2025–Q3 2026 comparison"):
                 self.assertIn(value, document)
         missing = (frame["state_code"] == "21") & (frame["quarter_code"] == "202503")
-        partial, _ = build_analytics(frame.loc[~missing])
+        partial = rank_latest(frame.loc[~missing])
         for document in (render_summary(partial, "test"), render_dashboard(partial)):
             self.assertIn("change in the gap is unavailable", document)
             self.assertNotIn("decreased by R$ 105.00", document)

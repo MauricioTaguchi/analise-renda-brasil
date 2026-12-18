@@ -17,6 +17,20 @@
 | source_table | string | SIDRA table identifier |
 | source_variable | string | SIDRA variable identifier |
 
+## Release metadata
+
+The [manifest beside the staging CSV](../data/staging/income_by_state_quarter.manifest.json) describes the entire extract. [Registered releases](../data/releases.json) also record the path to each published CSV.
+
+| Field | Meaning |
+| --- | --- |
+| `retrieved_on` | Download date, or null when unknown. A local replay does not supply a new date. |
+| `retrieved_at_utc` | UTC timestamp recorded only when the pipeline makes a live request. |
+| `price_reference_period` | Reference period for prices. Both saved releases leave this unknown. |
+| `source_url` | SIDRA request for a registered or live download, or null for an unregistered local input. |
+| `territorial_level`, `unit_code` | SIDRA codes 3 for federal units and 38 for reais. |
+| `first_quarter`, `last_quarter`, `observations` | Earliest and latest YYYYQQ codes and total observation count. |
+| `raw_sha256`, `staging_sha256` | SHA-256 hashes of the saved JSON representation and the ordered staging CSV. |
+
 ## Official ranking dataset
 
 `data/analytics/latest_income_ranking.csv` adds:

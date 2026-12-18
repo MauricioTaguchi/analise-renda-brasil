@@ -17,7 +17,10 @@ def test_offline_rebuild_matches_published_artifacts():
     with tempfile.TemporaryDirectory() as directory:
         rebuilt = PipelinePaths(Path(directory))
         run(rebuilt.root, payload)
-        for artifact in (rebuilt.raw, rebuilt.staging, rebuilt.ranking, rebuilt.trend, rebuilt.dashboard, rebuilt.summary):
+        for artifact in (
+            rebuilt.raw, rebuilt.staging, rebuilt.manifest, rebuilt.ranking,
+            rebuilt.trend, rebuilt.dashboard, rebuilt.summary,
+        ):
             published = ROOT / artifact.relative_to(rebuilt.root)
             assert artifact.read_text(encoding="utf-8") == published.read_text(encoding="utf-8"), artifact.name
 

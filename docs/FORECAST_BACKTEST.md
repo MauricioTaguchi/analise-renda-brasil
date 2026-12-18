@@ -13,7 +13,7 @@ I trained the first model through Q3 2025 and forecast Q4 2025 for each federal 
 - **Last value.** Carry forward each state’s most recent earnings estimate.
 - **Linear regression.** For each state, pair each quarter’s change with the following quarter’s change. Fit a single line to those pairs across all states, weighting each pair equally. Add the predicted change to the state’s last observed level. The first model used 14 pairs per state, or 378 pairs in total.
 
-Both rules use a single December 2026 download. The [test for future observations](../tests/test_forecast_backtest.py) changes the values from a given quarter onward and checks that all predictions up to and including that quarter stay the same.
+Both rules use a single December 2026 download. The [integrity tests](../tests/test_release_integrity.py) check that the backtest refuses a mixture of the two releases, even when it contains 27 observations in every quarter. The [test for future observations](../tests/test_forecast_backtest.py) changes the values from a given quarter onward in a separate input and checks that all predictions up to and including that quarter stay the same.
 
 ## Results by target quarter
 

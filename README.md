@@ -1,13 +1,15 @@
 # Monthly earnings across Brazil’s states
 
-When I checked my Power BI report against a later IBGE download, the gap between Distrito Federal and Maranhão was R$ 84 wider. I was looking at the same quarter in both files. The difference came from revised estimates for both places.
+For Q1 2026, the difference in monthly earnings between Distrito Federal and Maranhão was **R$ 84 larger in the December download** than in the August file used in Power BI. The DF figure rose by R$ 161 between files and the Maranhão figure by R$ 77.
 
 | Q1 2026 figures | Distrito Federal | Maranhão | Difference |
 | --- | ---: | ---: | ---: |
 | [August extract used in Power BI](dashboard/power-bi/snapshot_q1_2026.csv) | R$ 6,720 | R$ 2,240 | R$ 4,480 |
 | [December extract](data/staging/income_by_state_quarter.csv) | R$ 6,881 | R$ 2,317 | R$ 4,564 |
 
-I kept both extracts. You can open [August](https://mauriciotaguchi.com.br/demos/income/?edition=2026q1&quarter=202601&lang=en#df-ma-gap-title) and [December](https://mauriciotaguchi.com.br/demos/income/?quarter=202601&lang=en#df-ma-gap-title) at Q1 2026 and expand the calculation in each dashboard. The [release notes](docs/ARCHITECTURE.md#source-revisions) explain why I calculate annual changes within a single extract.
+Both files describe the same quarter. The R$ 84 measures how the published numbers differ across downloads. The saved responses omit the reference period for prices. A change in that basis could affect real earnings, and these files alone cannot establish why the figures changed.
+
+Open [August](https://mauriciotaguchi.com.br/demos/income/?edition=2026q1&quarter=202601&lang=en#df-ma-gap-title) and [December](https://mauriciotaguchi.com.br/demos/income/?quarter=202601&lang=en#df-ma-gap-title) at Q1 2026 and expand the calculation in each dashboard. The [release notes](docs/ARCHITECTURE.md#source-revisions) explain why I calculate annual changes within a single extract.
 
 ## What changed over the year?
 
@@ -37,6 +39,8 @@ ruff check src tests
 ```
 
 Open `build/replay/dashboard/index.html` in a browser. The [ranking](data/analytics/latest_income_ranking.csv) and [quarterly series](data/analytics/national_income_trend.csv) are also available as CSVs. The [release tests](tests/test_published_release.py) rebuild the published files in a temporary directory and check the forecast errors.
+
+Keep the generated `data/raw/` and `data/staging/` directories together for forecasting. The backtest checks the CSV against the saved response and its [manifest](data/staging/income_by_state_quarter.manifest.json). A standalone CSV must match one of the [two published extracts](data/releases.json).
 
 To check only the DF and Maranhão results, run `python -m unittest discover -s tests -p "test_df_ma_comparison.py" -v`. This loads the two extracts separately into SQLite and checks both the archived and revised Q1 figures.
 

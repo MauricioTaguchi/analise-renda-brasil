@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from html import escape
 from pathlib import Path
 
@@ -13,7 +15,11 @@ import pandas as pd
 
 SIDRA_TABLE = "6472"
 SIDRA_VARIABLE = "5933"
+SIDRA_LEVEL = "3"
+SIDRA_UNIT = "38"
 WINDOW_QUARTERS = 20
+ROOT = Path(__file__).resolve().parents[1]
+RELEASES = json.loads((ROOT / "data/releases.json").read_text(encoding="utf-8"))
 GAP_SQL = "https://github.com/MauricioTaguchi/analise-renda-brasil/blob/main/dashboard/power-bi/df_ma_income_gap.sql"
 SIDRA_URL = (
     f"https://apisidra.ibge.gov.br/values/t/{SIDRA_TABLE}/n3/all/v/{SIDRA_VARIABLE}/p/last%20{WINDOW_QUARTERS}?formato=json"
@@ -67,6 +73,10 @@ class PipelinePaths:
         return self.root / "data" / "staging" / "income_by_state_quarter.csv"
 
     @property
+    def manifest(self) -> Path:
+        return self.staging.with_suffix(".manifest.json")
+
+    @property
     def ranking(self) -> Path:
         return self.root / "data" / "analytics" / "latest_income_ranking.csv"
 
@@ -99,13 +109,67 @@ def load_sidra_snapshot(path: Path) -> list[dict[str, str]]:
     return payload
 
 
+def raw_json(payload: list[dict[str, str]]) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def staging_sha256(frame: pd.DataFrame) -> str:
+    """Ignore row order and platform line endings when checking a complete extract."""
+    ordered = frame.sort_values(["quarter_code", "state_code"])
+    return sha256(ordered.to_csv(index=False, lineterminator="\n"))
+
+
+@cache
+def published_quarters() -> dict[str, set[str]]:
+    """Map each exact quarter to all registered snapshots that contain it."""
+    sources: dict[str, set[str]] = {}
+    for release in RELEASES:
+        path = ROOT / release["staging_path"]
+        if not path.exists():
+            continue
+        panel = pd.read_csv(path, float_precision="round_trip")
+        if staging_sha256(panel) != release["staging_sha256"]:
+            continue  # Never use a changed local file as evidence for a registered release.
+        for _, quarter in panel.groupby("quarter_code"):
+            sources.setdefault(staging_sha256(quarter), set()).add(release["raw_sha256"])
+    return sources
+
+
+def check_source(frame: pd.DataFrame) -> None:
+    fingerprint = staging_sha256(frame)
+    expected = frame.attrs.get("staging_sha256")
+    registered = any(fingerprint == release["staging_sha256"] for release in RELEASES)
+    if (expected is None and not registered) or (expected is not None and expected != fingerprint):
+        raise ValueError("Panel does not match a single source extract. Rebuild it from one SIDRA response.")
+    if registered:
+        return
+    # The input JSON itself may have been assembled from more than one download.
+    known = published_quarters()
+    matches = [known.get(staging_sha256(group)) for _, group in frame.groupby("quarter_code")]
+    identified = [sources for sources in matches if sources]
+    if identified and not set.intersection(*identified):
+        raise ValueError("Whole quarters from different SIDRA releases were combined.")
+
+
 def transform(payload: list[dict[str, str]]) -> pd.DataFrame:
     records = []
+    periods = set()
     for row in payload[1:]:
-        value = str(row.get("V", "")).strip()
-        if row.get("D2C") != SIDRA_VARIABLE or value in {"", "-", "..."}:
-            continue
+        if row.get("D2C") != SIDRA_VARIABLE:
+            raise ValueError(f"Expected SIDRA variable {SIDRA_VARIABLE} in every observation.")
+        if row.get("NC") != SIDRA_LEVEL or row.get("NN") != "Unidade da Federação":
+            raise ValueError("Expected SIDRA territorial level 3 (Unidade da Federação).")
+        if row.get("MC") != SIDRA_UNIT or row.get("MN") != "Reais":
+            raise ValueError("Expected SIDRA unit 38 (Reais).")
         quarter_code = str(row["D3C"])
+        periods.add(quarter_code)
+        value = str(row.get("V", "")).strip()
+        if value in {"", "-", "..."}:
+            continue
         state = str(row["D1N"]).strip()
         records.append(
             {
@@ -124,7 +188,13 @@ def transform(payload: list[dict[str, str]]) -> pd.DataFrame:
     frame = pd.DataFrame.from_records(records)
     if frame.empty:
         raise ValueError("No valid observations were found.")
-    return frame.sort_values(["quarter_code", "state_code"]).reset_index(drop=True)
+    empty_periods = periods.difference(frame["quarter_code"])
+    if empty_periods:
+        raise ValueError(f"No usable observations for quarter(s): {', '.join(sorted(empty_periods))}")
+    frame = frame.sort_values(["quarter_code", "state_code"]).reset_index(drop=True)
+    # A subsequent append, splice or edit must invalidate this single-response panel.
+    frame.attrs["staging_sha256"] = staging_sha256(frame)
+    return frame
 
 
 def validate(frame: pd.DataFrame) -> None:
@@ -176,9 +246,11 @@ def validate(frame: pd.DataFrame) -> None:
             f"Invalid IBGE code or region for {row['state']} in {row['quarter_code']}: "
             f"received {row['state_code']} / {row['region']}."
         )
+    check_source(frame)
 
 
-def build_analytics(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+def rank_latest(frame: pd.DataFrame) -> pd.DataFrame:
+    """Match prior-year values by calendar quarter, leaving unavailable comparisons blank."""
     quarter_codes = frame["quarter_code"].astype(str)
     latest_code = quarter_codes.max()
     prior_code = f"{int(latest_code[:4]) - 1:04d}{latest_code[-2:]}"
@@ -187,8 +259,12 @@ def build_analytics(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     ranking["income_year_ago_brl"] = ranking["state_code"].map(prior)
     ranking["yoy_pct"] = ((ranking["income_real_brl"] / ranking["income_year_ago_brl"] - 1) * 100).round(2)
     ranking["rank"] = ranking["income_real_brl"].rank(method="dense", ascending=False).astype(int)
-    ranking = ranking.sort_values("rank")
+    return ranking.sort_values("rank")
 
+
+def build_analytics(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    validate(frame)
+    ranking = rank_latest(frame)
     trend = (
         frame.groupby(["quarter_code", "quarter"], as_index=False)
         .agg(
@@ -271,6 +347,8 @@ Distrito Federal equal weight. Estimating earnings for workers across Brazil req
 The [Continuous PNAD survey](https://sidra.ibge.gov.br/tabela/{SIDRA_TABLE}) measures usual real
 monthly earnings from all jobs for employed people aged 14 and over with labor income.
 This comparison uses SIDRA table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}. {source_note}
+The [release manifest](../data/staging/income_by_state_quarter.manifest.json) identifies this extract.
+Annual changes use one download. Changes in the reference period for prices can affect comparisons across downloads.
 """
 
 
@@ -312,6 +390,53 @@ def render_dashboard(ranking: pd.DataFrame) -> str:
 <small>Annual changes compare the same calendar quarter one year apart. A dash means the earlier estimate is unavailable. The estimates come from IBGE Continuous PNAD, table {SIDRA_TABLE}, variable {SIDRA_VARIABLE}.</small></main></body></html>"""
 
 
+def release_manifest(frame: pd.DataFrame, raw: str, extracted_at: str | None) -> dict:
+    raw_digest = sha256(raw)
+    known = next((release for release in RELEASES if release["raw_sha256"] == raw_digest), {})
+    panel_digest = staging_sha256(frame)
+    if known and panel_digest != known["staging_sha256"]:
+        raise ValueError("The staging data differs from the registered SIDRA release.")
+    manifest = {
+        "source_url": SIDRA_URL if known or extracted_at else None,
+        "territorial_level": SIDRA_LEVEL,
+        "unit_code": SIDRA_UNIT,
+        "retrieved_on": extracted_at[:10] if extracted_at else known.get("retrieved_on"),
+        "price_reference_period": known.get("price_reference_period"),
+        "first_quarter": frame["quarter_code"].min(),
+        "last_quarter": frame["quarter_code"].max(),
+        "observations": len(frame),
+        "raw_sha256": raw_digest,
+        "staging_sha256": panel_digest,
+    }
+    if extracted_at:
+        manifest["retrieved_at_utc"] = extracted_at
+    return manifest
+
+
+def load_staging(path: Path) -> pd.DataFrame:
+    """Verify a generated CSV against its source, or accept a registered standalone release."""
+    frame = pd.read_csv(path, float_precision="round_trip")
+    manifest_path = path.with_suffix(".manifest.json")
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        raw_path = path.parent.parent / "raw" / "ibge_sidra_6472.json"
+        payload = load_sidra_snapshot(raw_path)
+        raw = raw_json(payload)
+        if not isinstance(manifest, dict) or sha256(raw) != manifest.get("raw_sha256"):
+            raise ValueError("The saved SIDRA response differs from the release manifest.")
+        retrieved_at = manifest.get("retrieved_at_utc")
+        if retrieved_at is not None and (
+            not isinstance(retrieved_at, str) or datetime.fromisoformat(retrieved_at).tzinfo != UTC
+        ):
+            raise ValueError("A live retrieval time must be in UTC.")
+        expected = release_manifest(transform(payload), raw, retrieved_at)
+        if expected != manifest:
+            raise ValueError("The release manifest does not match the source observations.")
+        frame.attrs["staging_sha256"] = expected["staging_sha256"]
+    validate(frame)
+    return frame
+
+
 def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
     paths = PipelinePaths(root)
     # A local rebuild must not present its execution time as the original retrieval time.
@@ -321,15 +446,17 @@ def run(root: Path, payload: list[dict[str, str]] | None = None) -> None:
         payload = fetch_sidra()
         extracted_at = datetime.now(UTC).isoformat()
     frame = transform(payload)
-    validate(frame)
     if live_request and frame["quarter_code"].nunique() != WINDOW_QUARTERS:
         raise ValueError(f"Expected {WINDOW_QUARTERS} quarters in the SIDRA response.")
     ranking, trend = build_analytics(frame)
+    raw = raw_json(payload)
+    manifest = release_manifest(frame, raw, extracted_at)
 
     for path in [paths.raw, paths.staging, paths.ranking, paths.trend, paths.summary, paths.dashboard]:
         path.parent.mkdir(parents=True, exist_ok=True)
-    paths.raw.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    paths.raw.write_text(raw, encoding="utf-8", newline="\n")
     frame.to_csv(paths.staging, index=False, lineterminator="\n")
+    paths.manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     ranking.to_csv(paths.ranking, index=False, lineterminator="\n")
     trend.to_csv(paths.trend, index=False, lineterminator="\n")
     paths.summary.write_text(render_summary(ranking, extracted_at), encoding="utf-8")
