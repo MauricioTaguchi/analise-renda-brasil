@@ -30,3 +30,24 @@ def test_missing_calendar_year_is_not_a_one_year_change():
     assert "SP" not in plotted.index
     assert len(plotted) == 26
     assert plotted.to_dict() == pytest.approx(result.yoy_growth_pct.dropna().to_dict())
+
+
+def test_sample_table_shadows_existing_data_only_in_the_exercise_session():
+    schema = (ROOT / "sql/schema.sql").read_text(encoding="utf-8")
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute("CREATE TABLE brazil_income (note TEXT NOT NULL)")
+        connection.execute("INSERT INTO brazil_income VALUES ('preserve this row')")
+        connection.executescript(schema)
+        connection.execute("INSERT INTO temp.brazil_income VALUES (2023, 'SP', 'Southeast', 100, 1, 10, 10, 100)")
+        with pytest.raises(sqlite3.OperationalError, match="already exists"):
+            connection.executescript(schema)
+        assert connection.execute("SELECT * FROM main.brazil_income").fetchall() == [("preserve this row",)]
+        assert connection.execute("SELECT year, state_code FROM brazil_income").fetchall() == [(2023, "SP")]
+
+
+def test_standalone_psql_load_targets_only_the_temporary_schema():
+    loader = (ROOT / "sql/load.sql").read_text(encoding="utf-8")
+    commands = [line.strip() for line in loader.splitlines() if line.strip() and not line.startswith("--")]
+    assert commands[0] == r"\set ON_ERROR_STOP on"
+    assert len(commands) == 2
+    assert commands[1].startswith(r"\copy pg_temp.brazil_income FROM ")
