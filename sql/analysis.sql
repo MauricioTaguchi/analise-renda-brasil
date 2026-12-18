@@ -22,29 +22,18 @@ GROUP BY state_code, region
 ORDER BY average_income_brl DESC;
 
 -- 3) Year-over-year growth by federative unit.
-WITH annual_income AS (
-  SELECT
-    state_code,
-    year,
-    AVG(average_income_brl) AS average_income_brl,
-    LAG(AVG(average_income_brl)) OVER (
-      PARTITION BY state_code
-      ORDER BY year
-    ) AS previous_income_brl
-  FROM brazil_income
-  GROUP BY state_code, year
-)
 SELECT
-  state_code,
-  year,
-  average_income_brl,
-  previous_income_brl,
-  CASE
-    WHEN previous_income_brl IS NULL THEN NULL
-    ELSE (average_income_brl - previous_income_brl) / previous_income_brl * 100
-  END AS yoy_growth_pct
-FROM annual_income
-WHERE year = (SELECT MAX(year) FROM brazil_income)
+  current_year.state_code,
+  current_year.year,
+  current_year.average_income_brl,
+  prior_year.average_income_brl AS previous_income_brl,
+  (current_year.average_income_brl - prior_year.average_income_brl)
+    / NULLIF(prior_year.average_income_brl, 0) * 100 AS yoy_growth_pct
+FROM brazil_income AS current_year
+LEFT JOIN brazil_income AS prior_year
+  ON prior_year.state_code = current_year.state_code
+ AND prior_year.year = current_year.year - 1
+WHERE current_year.year = (SELECT MAX(year) FROM brazil_income)
 ORDER BY yoy_growth_pct DESC NULLS LAST;
 
 -- 4) Income variability by federative unit.

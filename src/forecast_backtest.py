@@ -3,42 +3,20 @@
 import argparse
 import math
 from pathlib import Path
-from statistics import fmean, linear_regression
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 
+from src.forecast import TEST_QUARTERS, forecast_csv, predict
 from src.income_pipeline import load_staging, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def backtest(frame: pd.DataFrame, test_quarters: int = 4) -> pd.DataFrame:
+def backtest(frame: pd.DataFrame, test_quarters: int = TEST_QUARTERS) -> pd.DataFrame:
     """Refit only on realized outcomes strictly before each forecast target."""
     validate(frame)
-    panel = frame.pivot(index="quarter_code", columns="state", values="income_real_brl").sort_index()
-    if not 1 <= test_quarters <= len(panel) - 3:
-        raise ValueError("Keep at least three training quarters and one test quarter.")
-
-    records = []
-    for target in range(len(panel) - test_quarters, len(panel)):
-        history = panel.iloc[:target]
-        changes = history.diff().iloc[1:]
-        # Each historical training pair belongs to the same state in adjacent quarters.
-        prior_changes = changes.iloc[:-1].to_numpy().ravel().tolist()
-        next_changes = changes.iloc[1:].to_numpy().ravel().tolist()
-        if min(prior_changes) == max(prior_changes):
-            slope, intercept = 0.0, fmean(next_changes)
-        else:
-            slope, intercept = linear_regression(prior_changes, next_changes)
-        last = history.iloc[-1]
-        predicted = last + intercept + slope * changes.iloc[-1]
-        for state in panel.columns:
-            records.append({
-                "origin": history.index[-1], "target": panel.index[target], "state": state,
-                "actual_brl": panel.iloc[target][state], "last_value_brl": last[state],
-                "regression_brl": predicted[state],
-            })
-    return pd.DataFrame.from_records(records)
+    return predict(frame, test_quarters)
 
 
 def metrics(rows: pd.DataFrame, model_column: str) -> tuple[float, float]:
@@ -46,11 +24,24 @@ def metrics(rows: pd.DataFrame, model_column: str) -> tuple[float, float]:
     return float(error.abs().mean()), math.sqrt((error ** 2).mean())
 
 
+def write_forecast(path: Path, results: pd.DataFrame) -> None:
+    """Create an export without replacing the input, a release or another experiment."""
+    content = forecast_csv(results)
+    if path.is_file() and path.read_text(encoding="utf-8") == content:
+        return
+    if path.exists() or any((p / "release.json").is_file() for p in path.resolve().parents):
+        raise FileExistsError(f"Choose a new output file outside the published edition: {path}")
+    with TemporaryDirectory(dir=path.parent) as directory:
+        pending = Path(directory) / "forecast.csv"
+        pending.write_text(content, encoding="utf-8", newline="\n")
+        path.hardlink_to(pending)  # Fails if another process published the path first.
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=ROOT / "data/staging/income_by_state_quarter.csv")
     parser.add_argument("--output", type=Path, help="Optional CSV of every held-out prediction")
-    parser.add_argument("--test-quarters", type=int, default=4)
+    parser.add_argument("--test-quarters", type=int, default=TEST_QUARTERS)
     options = parser.parse_args()
     results = backtest(load_staging(options.input), options.test_quarters)
     print("Target   N    Last MAE    OLS MAE   Last RMSE   OLS RMSE   (BRL)")
@@ -60,7 +51,7 @@ def main() -> None:
         print(f"{str(label):6s} {len(rows):3d} {last_mae:11.2f} {ols_mae:10.2f}"
               f" {last_rmse:11.2f} {ols_rmse:10.2f}")
     if options.output:
-        results.to_csv(options.output, index=False, float_format="%.6f", lineterminator="\n")
+        write_forecast(options.output, results)
 
 
 if __name__ == "__main__":

@@ -63,8 +63,8 @@ def test_both_published_snapshots_work_individually(source):
 
 
 def test_forecast_cli_does_not_overwrite_prior_results_on_integrity_error(tmp_path, monkeypatch):
-    paths = PipelinePaths(tmp_path)
-    run(tmp_path, load_sidra_snapshot(PUBLISHED.raw))
+    paths = PipelinePaths(tmp_path / "edition")
+    run(paths.root, load_sidra_snapshot(PUBLISHED.raw))
     output = tmp_path / "forecasts.csv"
     monkeypatch.setattr(sys, "argv", ["backtest", "--input", str(paths.staging), "--output", str(output)])
     main()

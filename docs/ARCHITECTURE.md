@@ -22,6 +22,14 @@ When a new input contains complete quarters matching the published panels, the p
 
 These checks detect changes after extraction and known mixtures of complete quarters. They cannot authenticate an arbitrary JSON file or identify every edit made before ingestion. For a new release, save one complete SIDRA response and keep the raw file, CSV and manifest together.
 
+## Publishing an edition
+
+The pipeline treats the two CSVs in the release register as fixed references. It reads and verifies both on every validation. A missing or changed reference stops publication. This matters when replaying an older file, since the December CSV is needed to recognize quarters from that download in later runs.
+
+Each run builds the full directory beside its destination, compares the files with the intended bytes and reloads the saved panel. A single directory rename makes the edition visible. Interrupted writes leave previously published directories untouched. The final path is printed after success. A replay with identical files reuses that path. For a different extract, omit `--root` to get a new path automatically.
+
+Each generated `release.json` includes a SHA-256 digest for every artifact, the staging digest and the number of forecast quarters. With at least seven quarters, the [model](../src/forecast.py) trains on at least three and evaluates four. A shorter local panel produces a report with zero forecast quarters and no forecast CSV. The [publication tests](../tests/test_publication.py) check both sides of this cutoff, interrupted writes, two consecutive processes and the link between forecasts and observed earnings.
+
 ## Source revisions
 
 On 15 December 2026 I downloaded Q4 2021 through Q3 2026. I compared those observations with the [15 August 2026 extract](../dashboard/power-bi/snapshot_q1_2026.csv), also available in the [earlier repository version](https://github.com/MauricioTaguchi/analise-renda-brasil/tree/5972e4d5f993527148253b3caa05b8088b765134). All 486 observations in the 18 overlapping quarters had changed.
@@ -42,6 +50,10 @@ The two files do not identify the reference period for prices. Over the 18 share
 
 - The [ranking](../data/analytics/latest_income_ranking.csv) pairs each federal unit with the same calendar quarter a year earlier. The annual change stays blank when the earlier observation is unavailable.
 - The [quarterly trend](../data/analytics/national_income_trend.csv) gives the 27 state-level estimates equal weight. A national earnings estimate for workers requires population weights.
-- The [HTML report](../dashboard/index.html) and [summary](EXECUTIVE_SUMMARY.md) use the same ranking. The [forecast script](../src/forecast_backtest.py) reads the full staging panel in a separate step.
+- The [HTML report](../dashboard/index.html) and [summary](EXECUTIVE_SUMMARY.md) use the same ranking. The [forecast command](../src/forecast_backtest.py) can score the saved panel again. For a different forecast window, use `--test-quarters` and choose a new `--output` file outside the edition.
 
 The differences compare survey estimates for populations. They cannot tell us how individual workers’ earnings changed or whether the differences are statistically significant.
+
+## Annual exercises
+
+The [SQL exercise](../sql/analysis.sql) and [exploratory notebook](../notebooks/02_eda.ipynb) use synthetic yearly data. Both require the same state in the preceding calendar year. If the previous year is absent, the SQL result has a null rate and the notebook omits the state from the growth chart. The [gap test](../tests/test_synthetic_growth.py) removes São Paulo in 2022 and compares the remaining 26 rates for 2023.
