@@ -4,13 +4,14 @@ from pathlib import Path
 import pandas as pd
 
 from src.forecast_backtest import backtest, metrics
+from src.income_pipeline import PipelinePaths, load_sidra_snapshot, transform
 
 
 class ForecastTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = Path(__file__).resolve().parents[1] / "data/staging/income_by_state_quarter.csv"
-        cls.panel = pd.read_csv(path)
+        cls.source = PipelinePaths(Path(__file__).resolve().parents[1]).raw
+        cls.panel = transform(load_sidra_snapshot(cls.source))
 
     def test_targets_have_trailing_state_baselines(self):
         results = backtest(self.panel)
@@ -23,19 +24,24 @@ class ForecastTest(unittest.TestCase):
 
     def test_future_actuals_cannot_change_earlier_or_same_origin_forecasts(self):
         baseline = backtest(self.panel)
-        changed = self.panel.copy()
+        changed = load_sidra_snapshot(self.source)
         cutoff = sorted(baseline.target.unique())[1]
-        changed.loc[changed.quarter_code >= cutoff, "income_real_brl"] += 10000
+        for row in changed[1:]:
+            if row["D3C"] >= cutoff:
+                row["V"] = str(int(row["V"]) + 10000)
         columns = ["target", "state", "last_value_brl", "regression_brl"]
-        revised = backtest(changed)
+        revised = backtest(transform(changed))
         pd.testing.assert_frame_equal(
             baseline.loc[baseline.target <= cutoff, columns],
             revised.loc[revised.target <= cutoff, columns],
         )
 
     def test_constant_increments_and_invalid_windows(self):
-        frame = self.panel.copy()
-        frame["income_real_brl"] = 2000 + frame.groupby("state").cumcount() * 20
+        synthetic = load_sidra_snapshot(self.source)
+        quarters = sorted(self.panel.quarter_code.unique())
+        for row in synthetic[1:]:
+            row["V"] = str(2000 + 20 * quarters.index(row["D3C"]))
+        frame = transform(synthetic)
         rows = backtest(frame)
         self.assertEqual(metrics(rows, "last_value_brl"), (20, 20))
         self.assertEqual(metrics(rows, "regression_brl"), (0, 0))
@@ -44,7 +50,7 @@ class ForecastTest(unittest.TestCase):
                 backtest(frame, n)
 
     def test_wrong_series_and_non_finite_inputs(self):
-        for col, value in (("source_variable", 100), ("income_real_brl", float("inf"))):
+        for col, value in (("source_variable", "100"), ("income_real_brl", float("inf"))):
             frame = self.panel.copy()
             frame.loc[0, col] = value
             with self.assertRaises(ValueError):

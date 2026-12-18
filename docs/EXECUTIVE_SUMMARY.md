@@ -23,3 +23,5 @@ Distrito Federal equal weight. Estimating earnings for workers across Brazil req
 The [Continuous PNAD survey](https://sidra.ibge.gov.br/tabela/6472) measures usual real
 monthly earnings from all jobs for employed people aged 14 and over with labor income.
 This comparison uses SIDRA table 6472, variable 5933. Rebuilt from the [saved snapshot](../data/raw/ibge_sidra_6472.json).
+The [release manifest](../data/staging/income_by_state_quarter.manifest.json) identifies this extract.
+Annual changes use one download. Changes in the reference period for prices can affect comparisons across downloads.

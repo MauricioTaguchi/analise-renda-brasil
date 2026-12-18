@@ -15,6 +15,7 @@ from src.income_pipeline import (
     fetch_sidra,
     format_brl,
     load_sidra_snapshot,
+    rank_latest,
     render_dashboard,
     render_summary,
     run,
@@ -26,6 +27,10 @@ from src.income_pipeline import (
 def sidra_row(state: str, state_code: str, quarter: str, value: str) -> dict[str, str]:
     quarter_number = int(quarter[-2:])
     return {
+        "NC": "3",
+        "NN": "Unidade da Federação",
+        "MC": "38",
+        "MN": "Reais",
         "D1N": state,
         "D1C": state_code,
         "D2C": SIDRA_VARIABLE,
@@ -61,7 +66,7 @@ class IncomePipelineTest(unittest.TestCase):
             [
                 {"NC": "Territorial level code"},
                 sidra_row("São Paulo", "35", "202401", "3500"),
-                sidra_row("São Paulo", "35", "202402", "..."),
+                sidra_row("Acre", "12", "202401", "..."),
             ]
         )
 
@@ -157,7 +162,7 @@ class IncomePipelineTest(unittest.TestCase):
         for missing_quarter in ("202503", "202501"):
             with self.subTest(missing_quarter=missing_quarter):
                 available = frame.loc[~(acre & (frame["quarter_code"] == missing_quarter))]
-                ranking, _ = build_analytics(available)
+                ranking = rank_latest(available)
                 latest = ranking.set_index("state").loc["Acre"]
                 if missing_quarter == "202501":
                     self.assertTrue(pd.isna(latest["income_year_ago_brl"]))

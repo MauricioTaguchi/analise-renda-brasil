@@ -7,7 +7,7 @@ from statistics import fmean, linear_regression
 
 import pandas as pd
 
-from src.income_pipeline import validate
+from src.income_pipeline import load_staging, validate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,7 +52,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="Optional CSV of every held-out prediction")
     parser.add_argument("--test-quarters", type=int, default=4)
     options = parser.parse_args()
-    results = backtest(pd.read_csv(options.input), options.test_quarters)
+    results = backtest(load_staging(options.input), options.test_quarters)
     print("Target   N    Last MAE    OLS MAE   Last RMSE   OLS RMSE   (BRL)")
     for label, rows in [*results.groupby("target"), ("All", results)]:
         last_mae, last_rmse = metrics(rows, "last_value_brl")
